@@ -39,6 +39,9 @@ export async function createAccount(
   }
   const person: Person = {
     ...input,
+    // Minimal personal data: the ID number and address are never stored (design section 3).
+    idNumber: null,
+    address: null,
     id: newId(),
     accountId,
     cardFrontFileId: null,

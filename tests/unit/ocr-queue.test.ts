@@ -13,6 +13,7 @@ import {
   type PickedFile,
 } from '../../src/data/documents-repo'
 import { startOcrQueue, type OcrQueueDeps } from '../../src/data/ocr-queue'
+import ocrDocs from '../fixtures/ocr-docs.json'
 
 // fake-indexeddb keeps Node's native Blob intact but drops jsdom Blob bytes (same as documents-repo.test.ts).
 vi.stubGlobal('Blob', NodeBlob)
@@ -344,5 +345,42 @@ describe('document-ocr.review.keep-manual: the queue never overwrites a typed am
     const after = (await db.documents.get(doc.id))!
     expect(after).toMatchObject({ ocrStatus: 'done', amount: 700000, amountSource: 'manual', amountConfirmed: true })
     expect(after.ocrCandidates[0]).toMatchObject({ amount: 750000 })
+  })
+})
+
+describe('document-ocr.queue.claim-pages: pending pages of any category are read and classified', () => {
+  let db: AppDB
+  beforeEach(() => {
+    db = freshDb()
+  })
+
+  it('document-ocr.queue.claim-pages: a pending other page read as a prescription keeps its date and gets no amount', async () => {
+    const added = await addFiles(db, [picked('don.jpg', 'rx-page')], { personId: PERSON, category: 'other', read: true }, { downscale: echo })
+    if (!added.ok) throw new Error('add failed')
+    const id = added.added[0].id
+    const { engine } = fakeEngine({ 'rx-page': ocrDocs.prescription })
+
+    await startOcrQueue(queueDeps(db, { createEngine: () => engine }))
+
+    const doc = (await db.documents.get(id))!
+    expect(doc).toMatchObject({ category: 'prescription', ocrStatus: 'done', docDate: '2026-11-15', amount: null })
+    expect(doc.ocrText).toBe(ocrDocs.prescription.join('\n'))
+  })
+
+  it('document-ocr.queue.claim-pages: a pending other page read as an e-invoice becomes an unconfirmed invoice with its amount', async () => {
+    const added = await addFiles(db, [picked('hd.jpg', 'inv-page')], { personId: PERSON, category: 'other', read: true }, { downscale: echo })
+    if (!added.ok) throw new Error('add failed')
+    const id = added.added[0].id
+    const { engine } = fakeEngine({ 'inv-page': ocrDocs.einvoice })
+
+    await startOcrQueue(queueDeps(db, { createEngine: () => engine }))
+
+    expect(await db.documents.get(id)).toMatchObject({
+      category: 'invoice',
+      ocrStatus: 'done',
+      amount: 1250000,
+      amountConfirmed: false,
+      docDate: '2026-11-15',
+    })
   })
 })

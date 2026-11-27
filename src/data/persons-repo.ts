@@ -53,6 +53,7 @@ export async function savePerson(
 
     if (Object.keys(errors).length > 0) return { ok: false, errors }
 
+    const isDependent = role === 'dependent'
     const person: Person = {
       id: live ? live.id : (input.id ?? newId()),
       accountId: live ? live.accountId : accountId,
@@ -61,12 +62,14 @@ export async function savePerson(
       memberType: input.memberType,
       fullName: input.fullName,
       dateOfBirth: input.dateOfBirth,
-      idNumber: input.idNumber,
-      phone: input.phone,
-      email: input.email,
-      address: input.address,
-      employeeCode: input.employeeCode,
-      jobTitle: input.jobTitle,
+      // Minimal personal data (design section 3): no ID number or address for anyone; the employee-only fields are
+      // cleared for a dependent.
+      idNumber: null,
+      phone: isDependent ? null : input.phone,
+      email: isDependent ? null : input.email,
+      address: null,
+      employeeCode: isDependent ? null : input.employeeCode,
+      jobTitle: isDependent ? null : input.jobTitle,
       tier: input.tier,
       policyholderName: input.policyholderName,
       contractCode: input.contractCode,
@@ -75,7 +78,7 @@ export async function savePerson(
       cardValidTo: input.cardValidTo,
       cardFrontFileId: live ? live.cardFrontFileId : null,
       cardBackFileId: live ? live.cardBackFileId : null,
-      bank: input.bank,
+      bank: isDependent ? null : input.bank,
       updatedAt: now(),
       deleted: 0,
     }

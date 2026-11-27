@@ -8,6 +8,7 @@ import { hasTextLayer, readPdf, type PdfReading } from '../lib/pdf-read'
 import { todayIso } from '../lib/dates'
 import { extractTotal } from '../domain/receipt-amount'
 import { extractDate } from '../domain/receipt-date'
+import { classifyDocument } from '../domain/doc-classify'
 import type { Downscale } from './files-repo'
 import { recomputeClaimTotal } from './claim-totals'
 
@@ -71,6 +72,8 @@ export interface OcrResult {
   candidates: OcrCandidate[]
   /** Proposed YYYY-MM-DD, applied only when the document has no date. */
   date: string | null
+  /** Category after reading (an 'other' page may be classified). Omitted: the category is kept. */
+  category?: DocCategory
 }
 
 export interface DocumentFilter {
@@ -137,6 +140,19 @@ export function readLines(lines: string[], today: string): OcrResult {
   return { text: lines.join('\n'), candidates: extractTotal(lines).candidates, date: extractDate(lines, today) }
 }
 
+/**
+ * Reads recognised lines for a document of `category`. An 'other' page is first classified from its lines; only the
+ * final invoice gets amount candidates, every other category gets the text and the date. The result carries the final category.
+ */
+export function readAs(lines: string[], category: DocCategory, today: string): OcrResult & { category: DocCategory } {
+  const final = category === 'other' ? classifyDocument(lines).category : category
+  const result =
+    final === 'invoice'
+      ? readLines(lines, today)
+      : { text: lines.join('\n'), candidates: [], date: extractDate(lines, today) }
+  return { ...result, category: final }
+}
+
 function buildFile(docId: string, blob: Blob, mime: string, hash: string, t: number): StoredFile {
   return {
     id: newId(),
@@ -163,7 +179,7 @@ const nameOf = (file: PickedFile, index: number) => file.name ?? `#${index + 1}`
 export async function addFiles(
   db: AppDB,
   files: ReadonlyArray<PickedFile>,
-  input: { personId: string | null; category: DocCategory },
+  input: { personId: string | null; category: DocCategory; read?: boolean },
   deps: DocumentDeps = {},
 ): Promise<AddFilesResult> {
   const result: AddFilesResult = { ok: true, added: [], duplicates: [], failed: [], lowResolution: [] }
@@ -176,9 +192,12 @@ export async function addFiles(
       continue
     }
     const hash = await sha256(prepared.blob)
-    // A PDF with a text layer is read at once (no model) when it is an invoice; anything else waits in the queue.
+    // A PDF with a text layer is read at once (no model) when it is an invoice or the caller asks for a reading.
     const reading =
-      input.category === 'invoice' && hasTextLayer(prepared.textLines) ? readLines(prepared.textLines, (deps.today ?? todayIso)()) : null
+      (input.category === 'invoice' || input.read === true) && hasTextLayer(prepared.textLines)
+        ? readAs(prepared.textLines, input.category, (deps.today ?? todayIso)())
+        : null
+    const category = reading ? reading.category : input.category
     const best = reading?.candidates[0] ?? null
 
     const doc = await db.transaction('rw', db.files, db.documents, db.outbox, async () => {
@@ -193,13 +212,13 @@ export async function addFiles(
         id: docId,
         personId: input.personId,
         claimId: null,
-        category: input.category,
+        category,
         fileIds: [fileRecord.id],
         docDate: reading?.date ?? null,
         amount: best ? best.amount : null,
         amountSource: best ? 'ocr' : null,
         amountConfirmed: false,
-        ocrStatus: reading ? 'done' : input.category === 'invoice' ? 'pending' : 'none',
+        ocrStatus: reading ? 'done' : category === 'invoice' || input.read === true ? 'pending' : 'none',
         ocrText: reading ? reading.text : null,
         ocrCandidates: reading ? reading.candidates : [],
         lowResolution: prepared.lowResolution,
@@ -360,8 +379,8 @@ export async function confirmAmount(db: AppDB, id: string, amount?: number): Pro
 }
 
 /**
- * Stores a reading. The proposal replaces the amount only while the amount is neither typed by
- * the user nor confirmed; otherwise it is kept and the candidates are only listed.
+ * Stores a reading. A reading may set the category. Amounts are proposed only for an invoice: the proposal replaces the
+ * amount only while the amount is neither typed by the user nor confirmed; otherwise it is kept and the candidates are only listed.
  */
 export async function applyOcrResult(db: AppDB, id: string, result: OcrResult): Promise<DocResult> {
   return db.transaction('rw', db.documents, db.outbox, db.claims, async () => {
@@ -376,7 +395,8 @@ export async function applyOcrResult(db: AppDB, id: string, result: OcrResult): 
       ocrCandidates: result.candidates,
       updatedAt: t,
     }
-    if (doc.amountSource !== 'manual' && !doc.amountConfirmed) {
+    if (result.category !== undefined) next.category = result.category
+    if ((result.category ?? doc.category) === 'invoice' && doc.amountSource !== 'manual' && !doc.amountConfirmed) {
       const best = result.candidates[0]
       next.amount = best ? best.amount : null
       next.amountSource = best ? 'ocr' : null
@@ -488,22 +508,21 @@ export async function markOcrFailed(db: AppDB, id: string): Promise<DocResult> {
   })
 }
 
-/** The re-read action: an invoice goes back to pending. Other categories are refused. */
+/** The re-read action: a document of any category goes back to pending and is read again by the queue. */
 export async function requestOcr(db: AppDB, id: string): Promise<DocResult> {
   return db.transaction('rw', db.documents, db.outbox, async () => {
     const doc = await liveDoc(db, id)
     if (!doc) return { ok: false, errors: notFound }
-    if (doc.category !== 'invoice') return { ok: false, errors: { category: 'error.notInvoice' } }
     const next: DocumentRecord = { ...doc, ocrStatus: 'pending', updatedAt: now() }
     await writeDoc(db, next)
     return { ok: true, document: next }
   })
 }
 
-/** Invoices waiting to be read, oldest first: the queue's work list. */
+/** Documents of any category waiting to be read, oldest first: the queue's work list. */
 export async function listPendingOcr(db: AppDB): Promise<DocumentRecord[]> {
   const rows = await db.documents
-    .filter((d) => d.deleted === 0 && d.category === 'invoice' && d.ocrStatus === 'pending')
+    .filter((d) => d.deleted === 0 && d.ocrStatus === 'pending')
     .toArray()
   return rows.sort((a, b) => a.createdAt - b.createdAt || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
 }

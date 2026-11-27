@@ -1,5 +1,9 @@
 # Log
 
+## 2026-11-28
+
+- build: change scan-first-claims (kế hoạch Opus, thực thi Haiku 5.5): hồ sơ 3 bước Chụp → Đọc (OCR mọi trang, phân loại, trích xuất loại/ngày/cơ sở/chẩn đoán/số tiền) → Kiểm tra & gửi; bỏ CCCD, địa chỉ, dữ liệu thừa của người thân (DB v5); nút Quyền lợi dưới ảnh thẻ; cơ sở loại trừ thành liên kết nhỏ
+
 ## 2026-11-27
 
 - build: sửa chip lọc hồ sơ, hiện ảnh hóa đơn ở bước Hóa đơn, sửa test e2e chập chờn; thêm e2e nén ảnh vượt 15 MB và Gmail khi offline (client giả)

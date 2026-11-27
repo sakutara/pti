@@ -99,43 +99,84 @@ export async function attachReceipt(page: Page, title: string, hue: number) {
   })
 }
 
-/** Opens the wizard for a new claim, selects the holder and the type, and continues to the treatment step. */
-export async function startClaim(page: Page, type: string, shoot: (name: string) => Promise<void> = noShot) {
-  await page.goto('./#/claims/new')
-  await shoot('wizard-person')
+/** Waits past the autosave of the check step (500 ms after the last change), so the change is stored before a navigation. */
+export async function settle(page: Page) {
+  await page.waitForTimeout(700)
+}
+
+/** Opens the claim list and starts a new claim from its "Tạo hồ sơ" button; the holder is picked on the capture step. */
+export async function openNewClaim(page: Page) {
+  await page.goto('./#/claims')
+  await page.getByRole('button', { name: 'Tạo hồ sơ', exact: true }).click()
+  await expect(page).toHaveURL(/#\/claims\/new$/)
   await page.getByRole('button', { name: /Nguyễn Văn A/ }).click()
-  await page.getByRole('button', { name: 'Tiếp', exact: true }).click()
-  await shoot('wizard-type')
-  await page.getByRole('button', { name: type, exact: true }).click()
-  await page.getByRole('button', { name: 'Tiếp', exact: true }).click()
+}
+
+/**
+ * Adds the receipt photo as the first page through the pick input. That page creates the draft, and the route moves
+ * to the claim's edit page.
+ */
+export async function captureReceipt(page: Page) {
+  await page.locator('[data-testid="claim-pick"]').setInputFiles(RECEIPT)
+  await expect(page).toHaveURL(/#\/claims\/[^/]+\/edit$/)
 }
 
 export const noShot = async (_name: string) => {}
 
-/** Outpatient treatment, one invoice and two documents, from the treatment step to the review step. */
-export async function fillOutpatientUpToReview(page: Page, shoot: (name: string) => Promise<void>) {
-  await startClaim(page, 'Ngoại trú', shoot)
+/**
+ * Starts a claim from the list: captures the receipt, skips the reading (the OCR model is not downloaded in e2e) and
+ * picks the claim type on the check step.
+ */
+export async function startClaim(page: Page, type: string, shoot: (name: string) => Promise<void> = noShot) {
+  await openNewClaim(page)
+  await shoot('wizard-capture')
+  await captureReceipt(page)
+  await shoot('wizard-captured')
+  await page.getByRole('button', { name: 'Đọc chứng từ', exact: true }).click()
+  await expect(page.getByRole('heading', { name: 'Đọc chứng từ', exact: true })).toBeVisible()
+  await page.getByRole('button', { name: 'Bỏ qua, tự điền', exact: true }).click()
+  await expect(page.locator('#claim-section-type')).toBeVisible()
+  await shoot('wizard-type')
+  await page.getByRole('button', { name: type, exact: true }).click()
+}
+
+/** Reason, date, facility and diagnosis of an outpatient claim, on the check step. */
+export async function fillOutpatientTreatment(page: Page) {
   await page.getByLabel('Lý do (ngắn gọn)', { exact: true }).fill('Đau họng')
   await page.getByLabel('Ngày khám', { exact: true }).fill('2026-11-20')
   await page.getByLabel('Cơ sở y tế', { exact: true }).fill('Bệnh viện Mẫu')
   await page.getByLabel('Chẩn đoán', { exact: true }).fill('Viêm họng cấp')
-  await shoot('wizard-treatment')
-  await page.getByRole('button', { name: 'Tiếp', exact: true }).click()
+}
 
-  // Invoice: one photo from the device, then the amount typed (a typed amount is confirmed).
-  await page.locator('section[aria-labelledby="claim-step-invoices"] input[type="file"][multiple]').setInputFiles(RECEIPT)
-  const amount = page.getByLabel('Số tiền hóa đơn 1', { exact: true })
-  await amount.fill('750000')
-  await amount.press('Tab')
-  // A typed amount is confirmed by the user, so no "Cần xác nhận" marker remains.
+/** Makes the first captured page an invoice: its category select is set to "Hóa đơn", which adds an amount row for it. */
+export async function firstPageAsInvoice(page: Page) {
+  await page.locator('#claim-section-pages select').first().selectOption({ label: 'Hóa đơn' })
+  await expect(page.getByLabel('Số tiền hóa đơn 1', { exact: true })).toBeVisible()
+}
+
+/** Types the amount of invoice n and confirms it (Tab): a typed amount is confirmed by the user. */
+export async function setInvoiceAmount(page: Page, n: number, amount: number) {
+  const field = page.getByLabel(`Số tiền hóa đơn ${n}`, { exact: true })
+  await field.fill(String(amount))
+  await field.press('Tab')
+}
+
+/** Outpatient treatment, one invoice and two documents, on the check step, saved and ready for the review. */
+export async function fillOutpatientUpToReview(page: Page, shoot: (name: string) => Promise<void>) {
+  await startClaim(page, 'Ngoại trú', shoot)
+  await fillOutpatientTreatment(page)
+  await shoot('wizard-treatment')
+
+  // Invoice: the captured receipt becomes the invoice, its amount typed and confirmed.
+  await firstPageAsInvoice(page)
+  await setInvoiceAmount(page, 1, 750000)
   await expect(page.locator('[data-total]')).toHaveText('750.000 đ')
   await expect(page.getByText('Cần xác nhận', { exact: true })).toHaveCount(0)
   await shoot('wizard-invoices')
-  await page.getByRole('button', { name: 'Tiếp', exact: true }).click()
 
   // Documents: each required section gets a receipt photo.
   await attachReceipt(page, 'Đơn thuốc hoặc sổ khám', 60)
   await attachReceipt(page, 'Bảng kê chi tiết', 120)
+  await settle(page)
   await shoot('wizard-documents')
-  await page.getByRole('button', { name: 'Tiếp', exact: true }).click()
 }

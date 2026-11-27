@@ -169,6 +169,13 @@ export function PersonEdit() {
 
       <CardScan fileId={person?.cardFrontFileId ?? null} onImage={onCardImage} onFields={onCardFields} />
 
+      {person !== undefined && (
+        <a href={`#/benefits/${person.id}`} class={BENEFITS_LINK}>
+          <Icon name="shield" class="size-6" />
+          <span>{t('benefits.title')}</span>
+        </a>
+      )}
+
       <form noValidate class="grid gap-6" onSubmit={onSubmit}>
         <PersonForm
           value={form}
@@ -195,13 +202,6 @@ export function PersonEdit() {
           {t('common.save')}
         </button>
       </form>
-
-      {person !== undefined && (
-        <a href={`#/benefits/${person.id}`} class={BENEFITS_LINK}>
-          <Icon name="shield" class="size-6" />
-          <span>{t('benefits.title')}</span>
-        </a>
-      )}
 
       {person !== undefined && canDelete(person) && (
         <IconButton

@@ -787,9 +787,27 @@ describe('document-ocr.queue.failure: status helpers for the reading queue', () 
     expect(result.document.ocrStatus).toBe('pending')
   })
 
-  it('document-ocr.queue.failure: re-reading a non-invoice document is refused', async () => {
-    const doc = await addOne(db, 'photo.jpg', 'photo', 'other')
-    expect(await requestOcr(db, doc.id)).toEqual({ ok: false, errors: { category: 'error.notInvoice' } })
+  it('document-ocr.queue.failure: re-reading a non-invoice document sends it to pending too', async () => {
+    const doc = await addOne(db, 'photo.jpg', 'photo', 'prescription')
+    const result = unwrap(await requestOcr(db, doc.id))
+    expect(result.document.ocrStatus).toBe('pending')
+    expect((await db.documents.get(doc.id))!.ocrStatus).toBe('pending')
+  })
+
+  it('document-ocr.queue.claim-pages: every pending category is listed for reading', async () => {
+    const photo = await addOne(db, 'photo.jpg', 'photo', 'other')
+    await requestOcr(db, photo.id)
+    expect((await listPendingOcr(db)).map((d) => d.id)).toEqual([photo.id])
+  })
+
+  it('document-ocr.queue.claim-pages: a photo added with read:true is pending even though it is not an invoice', async () => {
+    const result = unwrap(await addFiles(db, [picked('scan.jpg', 'scan')], { personId: PERSON, category: 'other', read: true }, deps()))
+    expect(result.added[0]).toMatchObject({ category: 'other', ocrStatus: 'pending' })
+  })
+
+  it('document-ocr.queue.claim-pages: a photo added without read stays unread', async () => {
+    const result = unwrap(await addFiles(db, [picked('scan.jpg', 'scan')], { personId: PERSON, category: 'other' }, deps()))
+    expect(result.added[0]).toMatchObject({ ocrStatus: 'none' })
   })
 
   it('document-ocr.queue.resync: pending invoices are listed oldest first and other documents are not', async () => {

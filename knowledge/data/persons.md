@@ -38,3 +38,4 @@ generated: { by: claude-opus-5-5, at: 2026-11-26T01:30:00Z }
 # Versions
 
 - v2 (add-account-and-people): table created
+- v5 (scan-first-claims): không lưu `idNumber`, `address` cho ai; người thân không lưu `phone`, `email`, `employeeCode`, `jobTitle`, `bank`. Upgrade xóa các giá trị đã lưu.

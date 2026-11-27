@@ -1,0 +1,67 @@
+{
+ "prescription": [
+  "BỆNH VIỆN ĐA KHOA MẪU HÀ NỘI",
+  "Số 12 Đường Mẫu, Phường Láng, Thành phố Hà Nội",
+  "ĐƠN THUỐC",
+  "Họ tên: TRẦN THỊ MẪU TUỔI: 35 Giới tính: Nữ",
+  "Địa chỉ: Phường Láng, Hà Nội",
+  "Chần đoán: J02.9 - Viêm họng cấp, không xác định",
+  "1. Amoxicillin 500mg x 14 viên, ngày uống 2 lần",
+  "2.Paracetamol 500mg x 10 viên, khi sốt",
+  "Ngày 15 tháng 11 năm 2026",
+  "Bác sĩ khám bệnh",
+  "BS. Lê Văn Mẫu"
+ ],
+ "discharge": [
+  "SỞ Y TẾ HÀ NỘI",
+  "BỆNH VIỆN ĐA KHOA MẪU HÀ NỘI",
+  "GIẤY RA VIỆN",
+  "Họ tên người bệnh: NGUYỄN VĂN MẪU TUỔI: 40",
+  "Vào viện lúc: 08 giờ 30 phút, ngày 10/11/2026",
+  "Ra viện lúc: 09 giờ 00 phút, ngày 14/11/2026",
+  "Chẩn đoán: K35.8 - Viêm ruột thừa cấp",
+  "Phương pháp điều trị: Phẫu thuật nội soi cắt ruột thừa",
+  "Ghi chú: Nghỉ ngơi 10 ngày",
+  "Ngày 14 tháng 11 năm 2026"
+ ],
+ "dental": [
+  "NHA KHOA MẪU SÀI GỒN",
+  "PHIẾU ĐIỀU TRỊ NHA KHOA",
+  "Bệnh nhân: LÊ MẦU AN",
+  "Ngày khám: 20/10/2026",
+  "Chẫn đoàn: Sâu răng 36, viêm tủy",
+  "Điều trị Lấy tủy răng 36, trám composite"
+ ],
+ "labresult": [
+  "PHÒNG KHÁM ĐA KHOA MẪU AN BÌNH",
+  "PHIẾU KẾT QUẢ XÉT NGHIỆM",
+  "Họ tên: NGUYỄN VĂN MẪU NĂM SINH: 1990",
+  "Ngày lấy mẫu: 04/10/2026",
+  "Glucose 5.2 mmol/L Ure 4.8 mmol/L"
+ ],
+ "einvoice": [
+  "HÓA ĐƠN GIÁ TRỊ GIA TĂNG",
+  "(HÓA ĐƠN ĐIỆN TỬ)",
+  "Ký hiệu: 1C26TAA Số: 0001234",
+  "Ngày 15 tháng 11 năm 2026",
+  "Đơn vị bán hàng: Bệnh Viện Đa Khoa Mẫu HÀ NỘI",
+  "Mã số thuế: 0101234567",
+  "Họ tên người mua hàng: Trần Thị Mẫu",
+  "Tổng tiền thanh toán: 1.250.000",
+  "Mã tra cứu: ABC123XYZ"
+ ],
+ "receipt": [
+  "PHÒNG KHÁM ĐA KHOA MẪU AN BÌNH",
+  "HÓA ĐƠN BÁN HÀNG (CHỨNG TỪ GIẢ)",
+  "Họ tên người bệnh: Nguyễn Văn Mẫu",
+  "Ngày 04 tháng 10 năm 2026",
+  "Khám bệnh  150.000",
+  "Xét nghiệm máu  800.000",
+  "Thuốc điều trị  1.950.000",
+  "Cộng tiền hàng  2.900.000",
+  "Tổng tiền thanh toán: 2.718.900",
+  "Tiền khách đưa 3.000.000",
+  "Tiền thừa 281.100",
+  "Cảm ơn quý khách"
+ ]
+}

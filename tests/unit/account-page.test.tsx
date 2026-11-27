@@ -187,6 +187,48 @@ describe('account.settings', () => {
   })
 })
 
+describe('account.person.minimal-fields', () => {
+  it('account.person.minimal-fields: a dependent page has no ID number, address, phone, email, employee code, job title or bank fields', async () => {
+    const seeded = await seedAccount()
+    const dep = await savePerson(db, seeded.account.id, dependentInput(), TODAY)
+    if (!dep.ok) throw new Error('seed dependent failed')
+    setRoute(dep.person.id)
+    render(<PersonEdit />)
+
+    await screen.findByLabelText('Họ và tên')
+    for (const label of ['Số CCCD/hộ chiếu', 'Địa chỉ', 'Điện thoại', 'Email', 'Mã nhân viên', 'Chức danh', 'Ngân hàng']) {
+      expect(screen.queryByLabelText(label)).toBeNull()
+    }
+  })
+
+  it('account.person.minimal-fields: the holder page has no ID number or address fields', async () => {
+    const seeded = await seedAccount()
+    setRoute(seeded.holder.id)
+    render(<PersonEdit />)
+
+    await screen.findByLabelText('Họ và tên')
+    expect(screen.queryByLabelText('Số CCCD/hộ chiếu')).toBeNull()
+    expect(screen.queryByLabelText('Địa chỉ')).toBeNull()
+  })
+})
+
+describe('account.person.benefits-first', () => {
+  it('account.person.benefits-first: the card section comes before the benefits link, and the link before the form', async () => {
+    const seeded = await seedAccount()
+    setRoute(seeded.holder.id)
+    const { container } = render(<PersonEdit />)
+
+    const link = await screen.findByRole('link', { name: 'Quyền lợi' })
+    const heading = screen.getByText('Ảnh thẻ bảo hiểm')
+    const nameInput = screen.getByLabelText('Họ và tên')
+
+    // DOCUMENT_POSITION_FOLLOWING (4): the argument comes after the node.
+    expect(heading.compareDocumentPosition(link) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(link.compareDocumentPosition(nameInput) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(container.textContent ?? '').not.toContain(MISSING)
+  })
+})
+
 describe('account.dependents', () => {
   it('account.dependents.add: stores a dependent through PersonEdit and lists it on the account page', async () => {
     await seedAccount()

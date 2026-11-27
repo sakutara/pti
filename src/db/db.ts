@@ -43,6 +43,26 @@ export class AppDB extends Dexie {
       claims: 'id, personId, status, treatmentDate, updatedAt',
       claimEvents: 'id, claimId, at, updatedAt',
     })
+    // v5 keeps only the personal fields the claim form uses: ID number and address are cleared for everyone; the
+    // employee-only fields and bank are cleared for dependents. No new stores.
+    this.version(5)
+      .stores({})
+      .upgrade((tx) =>
+        tx
+          .table('persons')
+          .toCollection()
+          .modify((p) => {
+            p.idNumber = null
+            p.address = null
+            if (p.role === 'dependent') {
+              p.phone = null
+              p.email = null
+              p.employeeCode = null
+              p.jobTitle = null
+              p.bank = null
+            }
+          }),
+      )
   }
 }
 

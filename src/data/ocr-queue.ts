@@ -12,7 +12,7 @@ import { scanReceiptImage } from '../lib/imageScan'
 import { prepareForOcr } from '../lib/imagePreprocess'
 import { todayIso } from '../lib/dates'
 import type { DocumentRecord } from '../domain/document-types'
-import { listPendingOcr, markOcrFailed, applyOcrResult, readLines } from './documents-repo'
+import { listPendingOcr, markOcrFailed, applyOcrResult, readAs } from './documents-repo'
 import { initOcrModel, ocrModel } from './ocr-model'
 
 /** Cạnh dài khi dựng trang PDF chỉ có ảnh để OCR. */
@@ -78,7 +78,7 @@ async function readDocument(run: Run, doc: DocumentRecord, ready: boolean): Prom
     const reading = await (run.deps.readPdf ?? readPdf)(files[0].blob)
     if (reading.encrypted) throw new Error('PDF có mật khẩu')
     if (hasTextLayer(reading.textLines)) {
-      await applyOcrResult(run.database, doc.id, readLines(reading.textLines, today))
+      await applyOcrResult(run.database, doc.id, readAs(reading.textLines, doc.category, today))
       return
     }
     if (!ready) return
@@ -92,7 +92,7 @@ async function readDocument(run: Run, doc: DocumentRecord, ready: boolean): Prom
     lines = []
     for (const file of files) lines.push(...(await imageLines(run, file.blob, `${file.id}.jpg`)))
   }
-  await applyOcrResult(run.database, doc.id, readLines(lines, today))
+  await applyOcrResult(run.database, doc.id, readAs(lines, doc.category, today))
 }
 
 /** Một lượt: đọc các chứng từ đang pending lúc bắt đầu, mỗi chứng từ đúng một lần. */

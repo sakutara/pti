@@ -3,13 +3,16 @@ import { PDFDocument } from 'pdf-lib'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import {
-  RECEIPT,
   attachReceipt,
+  completeProfile,
+  fillOutpatientTreatment,
   fillOutpatientUpToReview,
+  firstPageAsInvoice,
   noShot,
   onboard,
+  settle,
+  setInvoiceAmount,
   startClaim,
-  completeProfile,
   trackExternalRequests,
   warmServiceWorker,
 } from './helpers'
@@ -196,19 +199,13 @@ test.describe('claims.wizard: outpatient claim offline', () => {
     await page.reload()
 
     await startClaim(page, 'Ngoại trú')
-    await page.getByLabel('Lý do (ngắn gọn)', { exact: true }).fill('Đau họng')
-    await page.getByLabel('Ngày khám', { exact: true }).fill('2026-11-20')
-    await page.getByLabel('Cơ sở y tế', { exact: true }).fill('Bệnh viện Mẫu')
-    await page.getByLabel('Chẩn đoán', { exact: true }).fill('Viêm họng cấp')
-    await page.getByRole('button', { name: 'Tiếp', exact: true }).click()
-    await page.locator('section[aria-labelledby="claim-step-invoices"] input[type="file"][multiple]').setInputFiles(RECEIPT)
-    await page.getByLabel('Số tiền hóa đơn 1', { exact: true }).fill('750000')
-    await page.getByLabel('Số tiền hóa đơn 1', { exact: true }).press('Tab')
-    await page.getByRole('button', { name: 'Tiếp', exact: true }).click()
+    await fillOutpatientTreatment(page)
+    await firstPageAsInvoice(page)
+    await setInvoiceAmount(page, 1, 750000)
 
     await attachOversizePhoto(page, 'Đơn thuốc hoặc sổ khám')
     await attachReceipt(page, 'Bảng kê chi tiết', 120)
-    await page.getByRole('button', { name: 'Tiếp', exact: true }).click()
+    await settle(page)
 
     await buildAndSendByMailto(page, noShot, true)
     expect(external).toEqual([])
@@ -226,24 +223,18 @@ test.describe('claims.wizard: outpatient claim offline', () => {
     await page.reload()
 
     await startClaim(page, 'Ngoại trú')
-    await page.getByLabel('Lý do (ngắn gọn)', { exact: true }).fill('Đau họng')
-    await page.getByLabel('Ngày khám', { exact: true }).fill('2026-11-20')
-    await page.getByLabel('Cơ sở y tế', { exact: true }).fill('Bệnh viện Mẫu')
-    await page.getByLabel('Chẩn đoán', { exact: true }).fill('Viêm họng cấp')
-    await page.getByRole('button', { name: 'Tiếp', exact: true }).click()
+    await fillOutpatientTreatment(page)
 
     // Six noisy 2400 x 1800 photos (about 2.9 MB each stored): random pixels keep their JPEG large, so the originals pass 15 MB.
     await attachNoisyPhotos(page, 6)
     for (let n = 1; n <= 6; n++) {
-      await page.getByLabel(`Số tiền hóa đơn ${n}`, { exact: true }).fill(String(100000 * n))
-      await page.getByLabel(`Số tiền hóa đơn ${n}`, { exact: true }).press('Tab')
+      await setInvoiceAmount(page, n, 100000 * n)
     }
     // Stored photos total: the ladder only runs when the originals alone exceed the limit.
     expect(await storedPhotoBytes(page)).toBeGreaterThan(15_000_000)
-    await page.getByRole('button', { name: 'Tiếp', exact: true }).click()
     await attachReceipt(page, 'Đơn thuốc hoặc sổ khám', 60)
     await attachReceipt(page, 'Bảng kê chi tiết', 120)
-    await page.getByRole('button', { name: 'Tiếp', exact: true }).click()
+    await settle(page)
 
     const { attachments } = await buildAndSendByMailto(page, noShot, true)
     expect(attachments.bytes).toBeLessThanOrEqual(15_000_000)
@@ -299,15 +290,12 @@ test.describe('claim-submission.originals: an inpatient claim reaches the origin
     await page.getByLabel('Ngày ra viện', { exact: true }).fill('2026-11-22')
     await page.getByLabel('Cơ sở y tế', { exact: true }).fill('Bệnh viện Mẫu')
     await page.getByLabel('Chẩn đoán', { exact: true }).fill('Viêm ruột thừa cấp')
-    await page.getByRole('button', { name: 'Tiếp', exact: true }).click()
-    await page.locator('section[aria-labelledby="claim-step-invoices"] input[type="file"][multiple]').setInputFiles(RECEIPT)
-    await page.getByLabel('Số tiền hóa đơn 1', { exact: true }).fill('12000000')
-    await page.getByLabel('Số tiền hóa đơn 1', { exact: true }).press('Tab')
-    await page.getByRole('button', { name: 'Tiếp', exact: true }).click()
+    await firstPageAsInvoice(page)
+    await setInvoiceAmount(page, 1, 12000000)
 
     await attachReceipt(page, 'Bảng kê chi tiết viện phí', 120)
     await attachReceipt(page, 'Giấy ra viện', 200)
-    await page.getByRole('button', { name: 'Tiếp', exact: true }).click()
+    await settle(page)
 
     await buildAndSendByMailto(page, noShot, false)
     await page.evaluate(() => {

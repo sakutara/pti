@@ -110,6 +110,27 @@ describe('persons-repo', () => {
     expect(names).toContain('Nguyễn Thị B')
   })
 
+  it('account.person.minimal-fields: a dependent saved with phone, ID number, address and employee fields stores null', async () => {
+    const result = await savePerson(
+      db,
+      ACCOUNT_ID,
+      dependentInput({ phone: '0900000002', email: 'b@example.com', idNumber: '079092000002', address: 'Số 9 Phố Huế', employeeCode: 'E-2', jobTitle: 'Sinh viên', bank: { bankName: 'ACB', accountName: 'NGUYEN THI B', accountNumber: '999' } }),
+      TODAY,
+    )
+    if (!result.ok) throw new Error('save failed')
+
+    const stored = await db.persons.get(result.person.id)
+    expect(stored).toMatchObject({
+      idNumber: null,
+      address: null,
+      phone: null,
+      email: null,
+      employeeCode: null,
+      jobTitle: null,
+      bank: null,
+    })
+  })
+
   it('account.dependents.delete: soft-deletes, hides from list and queues person.delete', async () => {
     const created = await savePerson(db, ACCOUNT_ID, dependentInput(), TODAY)
     if (!created.ok) throw new Error('setup failed')

@@ -1,52 +1,33 @@
 import { useEffect, useState } from 'preact/hooks'
 import { accountState } from '../data/account-state'
 import { loadDataset, loadManifest } from '../data/datasets'
-import {
-  createDraft,
-  getClaim,
-  listClaimDocuments,
-  setStatus,
-  updateClaim,
-  type ClaimPatch,
-} from '../data/claims-repo'
+import { getClaim, listClaimDocuments, setStatus, updateClaim, type ClaimPatch } from '../data/claims-repo'
 import { listPersons } from '../data/persons-repo'
 import { db } from '../db/db'
 import { pickPolicyYear } from '../domain/benefits'
 import { parseBenefits, type BenefitsDataset, type Result } from '../domain/benefits-schema'
-import type { Claim, ClaimStatus, ClaimType, WizardStep } from '../domain/claim-types'
+import type { Claim, ClaimStatus, WizardStep } from '../domain/claim-types'
 import type { DocumentRecord } from '../domain/document-types'
 import { parseFacilities, type Facility } from '../domain/facilities-schema'
-import {
-  parseAdministrator,
-  parseClaimRequirements,
-  type AdministratorConfig,
-  type ClaimRequirements,
-} from '../domain/requirements-schema'
+import { parseAdministrator, parseClaimRequirements, type AdministratorConfig, type ClaimRequirements } from '../domain/requirements-schema'
 import type { Account, Person } from '../domain/types'
 import { t } from '../i18n'
 import { todayIso } from '../lib/dates'
-import { replacePath, route } from '../router'
+import { route } from '../router'
 import { ChecksPanel } from '../ui/ChecksPanel'
 import { useLive } from '../ui/DocumentCard'
 import { IconButton } from '../ui/IconButton'
-import { StepDocuments } from '../ui/wizard/StepDocuments'
-import { StepInvoices } from '../ui/wizard/StepInvoices'
-import { StepPerson } from '../ui/wizard/StepPerson'
-import { StepReview } from '../ui/wizard/StepReview'
-import { StepTreatment } from '../ui/wizard/StepTreatment'
-import { StepType } from '../ui/wizard/StepType'
+import { StepCapture } from '../ui/wizard/StepCapture'
+import { StepCheck } from '../ui/wizard/StepCheck'
+import { StepReading } from '../ui/wizard/StepReading'
 
-/** Wizard steps in order: person, type, treatment, invoices, documents, review. */
-export const STEP_COUNT = 6
+/** Wizard steps in order: capture the pages, read them, check and send. */
+export const STEP_COUNT = 3
 const LAST_STEP = STEP_COUNT - 1
-const STEP_NAMES = [
-  'claim.step.person',
-  'claim.step.type',
-  'claim.step.treatment',
-  'claim.step.invoices',
-  'claim.step.documents',
-  'claim.step.review',
-] as const
+const STEP_NAMES = ['claim.step.capture', 'claim.step.reading', 'claim.step.check'] as const
+
+/** Pending answers of the check step are saved this long after the last change. */
+export const AUTOSAVE_MS = 500
 
 /** Everything the wizard reads from the bundled datasets. */
 export interface ClaimDatasets {
@@ -96,7 +77,7 @@ export async function loadClaimDatasets(administratorId: string): Promise<Result
 
 /**
  * How much of the claim the user may change. draft and ready: everything (a ready claim goes back to draft on the first
- * change); need_info: documents and invoices only, the status stays; submitted and later: nothing.
+ * change); need_info: documents only, the status stays; submitted and later: nothing.
  */
 export type Access = 'full' | 'documents' | 'none'
 
@@ -106,9 +87,12 @@ export function accessOf(status: ClaimStatus | undefined): Access {
   return 'none'
 }
 
-/** Whether a step (0-based) may be changed under the given access. */
+/**
+ * Whether a step may be changed under the given access. Under documents access only the capture step (0) may change;
+ * the document parts of the check step follow the same rule, the fields of the check step need full access.
+ */
 export const stepWritable = (access: Access, step: number): boolean =>
-  access === 'full' || (access === 'documents' && (step === 3 || step === 4))
+  access === 'full' || (access === 'documents' && step === 0)
 
 /** True when the patch changes a value of the claim. Moving the wizard step alone is not an edit. */
 export function changesClaim(claim: Claim, patch: ClaimPatch): boolean {
@@ -120,9 +104,9 @@ export function changesClaim(claim: Claim, patch: ClaimPatch): boolean {
 const errorLines = (errors: Record<string, string>): string[] => Object.values(errors).map((code) => t(code))
 
 /**
- * The claim wizard, for `#/claims/new` (no draft yet) and `#/claims/:id/edit`. Answers of the current step are kept
- * as pending edits and saved with the step change, so every step saves the draft. The person and the type are chosen
- * before the first draft is created.
+ * The claim wizard, for `#/claims/new` (no draft yet) and `#/claims/:id/edit`. Capture creates the draft from its first
+ * page; reading fills the claim; the check step saves its answers as the user types (after AUTOSAVE_MS) and when the
+ * user leaves it.
  */
 export function ClaimWizard() {
   const id = route.value.params.id ?? null
@@ -135,10 +119,10 @@ export function ClaimWizard() {
   // Pending answers are keyed by route and step, so they can never leak into another step.
   const [edits, setEdits] = useState<{ key: string; patch: ClaimPatch }>({ key: '', patch: {} })
   const [errors, setErrors] = useState<string[]>([])
+  const [notices, setNotices] = useState<string[]>([])
   const [busy, setBusy] = useState(false)
-  const [newPersonId, setNewPersonId] = useState<string | null>(null)
-  const [newType, setNewType] = useState<ClaimType | null>(null)
-  // Bumped when the review changes the claim or its files (build, send), so the reads below run again.
+  const [pickedPersonId, setPickedPersonId] = useState<string | null>(null)
+  // Bumped when the check step changes the claim or its files (re-reading, build, send), so the reads below run again.
   const [revision, setRevision] = useState(0)
 
   // The read is tagged with the id it was made for, so a value from the previous route counts as still loading.
@@ -164,34 +148,18 @@ export function ClaimWizard() {
     }
   }, [administratorId])
 
-  const step = (moved !== null && moved.id === id ? moved.step : (claim?.wizardStep ?? 0)) as WizardStep
+  // Steps 0-1 are the capture and reading steps; every later saved step (old wizards had six) opens the check step.
+  const stored = moved !== null && moved.id === id ? moved.step : (claim?.wizardStep ?? 0)
+  const step = claim ? Math.min(stored, LAST_STEP) : 0
   const stepKey = `${id ?? ''}:${step}`
   const pending: ClaimPatch = edits.key === stepKey ? edits.patch : {}
-  const setStep = (next: WizardStep) => {
+  const access = accessOf(claim?.status)
+  const setStep = (next: number) => {
     setMoved({ id, step: next })
     setEdits({ key: '', patch: {} })
     setErrors([])
+    setNotices([])
   }
-
-  if (id !== null && claim === undefined) return <p class="py-4 text-fluid-base text-ink-muted">{t('common.loading')}</p>
-  if (id !== null && claim === null) return <p class="py-4 text-fluid-base text-ink-muted">{t('claim.notFound')}</p>
-  if (loadFailed) return <p class="py-4 text-fluid-base text-red-600 dark:text-red-400">{t('facilities.error')}</p>
-  if (!account || !datasets) return <p class="py-4 text-fluid-base text-ink-muted">{t('common.loading')}</p>
-
-  const data: ClaimDatasets = datasets
-  const ready: Account = account
-  const personList = persons ?? []
-  const docs = documents ?? []
-  const access = accessOf(claim?.status)
-  const writable = (at: number) => stepWritable(access, at)
-  const view: Claim | null = claim ? ({ ...claim, ...pending } as Claim) : null
-  const person = view ? (personList.find((p) => p.id === view.personId) ?? null) : null
-  const newPerson = personList.find((p) => p.id === newPersonId) ?? null
-  const facility = view?.facilityId ? (data.facilities.find((f) => f.id === view.facilityId) ?? null) : null
-  const benefits = view ? pickPolicyYear(data.benefits, view.treatmentDate) : null
-
-  const change = (patch: ClaimPatch) =>
-    setEdits((current) => ({ key: stepKey, patch: { ...(current.key === stepKey ? current.patch : {}), ...patch } }))
 
   /** A ready claim goes back to draft when it is changed; a claim in any other status is left alone. */
   async function reopenIfReady(): Promise<void> {
@@ -213,114 +181,98 @@ export function ClaimWizard() {
     return true
   }
 
-  /** Moves to another step. Edit mode saves the pending answers and the step; a claim that takes no changes is not written. */
-  async function goTo(next: WizardStep) {
+  // Autosave: the answers of the check step are written AUTOSAVE_MS after the last change. Leaving the step, or
+  // unmounting, cancels the timer; goTo saves what is pending first.
+  useEffect(() => {
+    if (edits.key === '' || Object.keys(edits.patch).length === 0 || !claim || accessOf(claim.status) === 'none') return
+    const timer = window.setTimeout(() => void save(edits.patch), AUTOSAVE_MS)
+    return () => window.clearTimeout(timer)
+    // `save` reads the latest claim through this render; the timer is keyed by the edits themselves.
+  }, [edits])
+
+  if (id !== null && claim === undefined) return <p class="py-4 text-fluid-base text-ink-muted">{t('common.loading')}</p>
+  if (id !== null && claim === null) return <p class="py-4 text-fluid-base text-ink-muted">{t('claim.notFound')}</p>
+  if (loadFailed) return <p class="py-4 text-fluid-base text-red-600 dark:text-red-400">{t('facilities.error')}</p>
+  if (!account || !datasets) return <p class="py-4 text-fluid-base text-ink-muted">{t('common.loading')}</p>
+
+  const data: ClaimDatasets = datasets
+  const ready: Account = account
+  const personList = persons ?? []
+  const docs = documents ?? []
+  const fieldsEditable = access === 'full'
+  const documentsEditable = stepWritable(access, 0)
+  const view: Claim | null = claim ? ({ ...claim, ...pending } as Claim) : null
+  const person = view ? (personList.find((p) => p.id === view.personId) ?? null) : null
+  const holderId = personList.find((p) => p.role === 'holder' && p.deleted === 0)?.id ?? null
+  const facility = view?.facilityId ? (data.facilities.find((f) => f.id === view.facilityId) ?? null) : null
+  const benefits = view ? pickPolicyYear(data.benefits, view.treatmentDate) : null
+
+  const change = (patch: ClaimPatch) =>
+    setEdits((current) => ({ key: stepKey, patch: { ...(current.key === stepKey ? current.patch : {}), ...patch } }))
+
+  /** Moves to another step. A claim saves the pending answers with the step; a claim that takes no changes is not written. */
+  async function goTo(next: number) {
     if (busy || (next === step && Object.keys(pending).length === 0)) return
-    if (!claim) {
-      setStep(next)
-      return
-    }
-    if (access === 'none') {
+    if (!claim || access === 'none') {
       setStep(next)
       return
     }
     setBusy(true)
     try {
-      if (await save({ ...pending, wizardStep: next })) setStep(next)
+      if (await save({ ...pending, wizardStep: next as WizardStep })) setStep(next)
     } finally {
       setBusy(false)
     }
   }
 
-  /** The first save of a new claim: the draft is created from the person and the type, then the route becomes the edit route. */
-  async function createNewDraft() {
-    if (newPersonId === null || newType === null) return
-    setBusy(true)
-    try {
-      const created = await createDraft(db, { personId: newPersonId, type: newType }, todayIso())
-      if (!created.ok) {
-        setErrors(errorLines(created.errors))
-        return
-      }
-      const wrote = await updateClaim(db, created.claim.id, { wizardStep: 2 })
-      if (!wrote.ok) {
-        setErrors(errorLines(wrote.errors))
-        return
-      }
-      replacePath(`/claims/${created.claim.id}/edit`)
-    } finally {
-      setBusy(false)
-    }
-  }
-
-  const onBack = () => void goTo(Math.max(0, step - 1) as WizardStep)
-  const onNext = () => {
-    if (!claim) {
-      if (step === 0) setStep(1)
-      else void createNewDraft()
-      return
-    }
-    void goTo(Math.min(LAST_STEP, step + 1) as WizardStep)
-  }
-  const canNext = !!claim || (step === 0 ? newPersonId !== null : step === 1 ? newType !== null : true)
+  /** Back to capture from the check step; goTo saves the pending answers first. */
+  const onBack = () => void goTo(0)
 
   function renderStep() {
     if (step === 0) {
       return (
-        <StepPerson
+        <StepCapture
+          claim={claim ?? null}
           persons={personList}
-          selectedId={view ? view.personId : newPersonId}
-          readOnly={!!claim}
-          onSelect={setNewPersonId}
+          personId={claim ? claim.personId : (pickedPersonId ?? holderId)}
+          onPersonChange={setPickedPersonId}
+          readOnly={!!claim && !documentsEditable}
+          onCreated={(createdId) => setMoved({ id: createdId, step: 0 })}
+          onBeforeEdit={reopenIfReady}
+          onNotice={setNotices}
         />
       )
     }
+    if (!claim) return null
     if (step === 1) {
-      const chosen = view ? person : newPerson
-      return (
-        <StepType
-          memberType={chosen?.memberType ?? null}
-          value={view ? view.type : newType}
-          readOnly={!!claim && !writable(1)}
-          hotline={data.administrator.hotline}
-          onSelect={(type) => (claim ? change({ type }) : setNewType(type))}
-        />
-      )
+      return <StepReading claim={claim} facilities={data.facilities} onDone={() => setStep(2)} />
     }
     if (!view) return null
-    if (step === 2) {
-      return <StepTreatment claim={view} facilities={data.facilities} readOnly={!writable(2)} onChange={change} />
-    }
-    if (step === 3) {
-      return <StepInvoices claim={view} readOnly={!writable(3)} onBeforeEdit={reopenIfReady} />
-    }
-    if (step === 4) {
-      return (
-        <StepDocuments
-          claim={view}
-          requirements={data.requirements}
-          person={person}
-          readOnly={!writable(4)}
-          onBeforeEdit={reopenIfReady}
-          onNotApplicable={(notApplicable) => save({ notApplicable }).then(() => undefined)}
-        />
-      )
-    }
     return (
-      <StepReview
+      <StepCheck
         claim={view}
+        fieldsEditable={fieldsEditable}
+        documentsEditable={documentsEditable}
         account={ready}
         administrator={data.administrator}
         requirements={data.requirements}
+        facilities={data.facilities}
         persons={personList}
+        person={person}
         documents={docs}
-        onGoTo={(next) => void goTo(next)}
-        onChanged={() => setRevision((n) => n + 1)}
+        onChange={change}
+        onBeforeEdit={reopenIfReady}
+        onNotApplicable={(notApplicable) => save({ notApplicable }).then(() => undefined)}
+        onChanged={() => {
+          setEdits({ key: '', patch: {} })
+          setRevision((n) => n + 1)
+        }}
       />
     )
   }
 
-  const stepName = t(STEP_NAMES[step])
+  const stepName = t(STEP_NAMES[step as 0 | 1 | 2])
+  const pagesCount = docs.length
 
   return (
     <section class="flex flex-col gap-4 py-4 pb-40 lg:grid lg:grid-cols-[14rem_minmax(0,1fr)_20rem] lg:items-start lg:gap-6 lg:pb-8">
@@ -331,8 +283,8 @@ export function ClaimWizard() {
               <button
                 type="button"
                 aria-current={index === step ? 'step' : undefined}
-                disabled={!claim && index > 1}
-                onClick={() => void goTo(index as WizardStep)}
+                disabled={!claim && index > 0}
+                onClick={() => void goTo(index)}
                 class="flex min-h-11 w-full items-center gap-2 rounded-lg px-3 text-left text-fluid-base text-ink hover:bg-surface-2 focus-visible:outline-2 focus-visible:outline-accent disabled:opacity-50 aria-[current=step]:font-semibold aria-[current=step]:text-accent"
               >
                 <span class="tabular-nums">{index + 1}.</span>
@@ -374,8 +326,13 @@ export function ClaimWizard() {
             {t('claim.needInfoNote')}
           </p>
         )}
-        {claim && claim.status === 'ready' && (
-          <p class="text-fluid-sm text-ink-muted">{t('claim.readyNote')}</p>
+        {claim && claim.status === 'ready' && <p class="text-fluid-sm text-ink-muted">{t('claim.readyNote')}</p>}
+        {notices.length > 0 && (
+          <div role="status" class="flex flex-col gap-1 text-fluid-sm text-ink-muted">
+            {notices.map((line) => (
+              <p key={line}>{line}</p>
+            ))}
+          </div>
         )}
         {errors.length > 0 && (
           <div role="alert" class="flex flex-col gap-1 text-fluid-sm text-red-600 dark:text-red-400">
@@ -387,24 +344,23 @@ export function ClaimWizard() {
         {renderStep()}
       </div>
 
-      <footer class="fixed inset-x-0 bottom-14 z-10 flex items-center justify-between gap-2 border-t border-surface-2 bg-surface p-3 lg:static lg:border-0 lg:bg-transparent lg:p-0">
-        {step > 0 ? (
-          <IconButton icon="chevron-left" label={t('common.back')} showLabel disabled={busy} onClick={onBack} />
-        ) : (
-          <span />
-        )}
-        {step < LAST_STEP && (
-          <IconButton
-            icon="chevron-right"
-            label={t('common.next')}
-            showLabel
-            variant="primary"
-            class="flex-row-reverse"
-            disabled={busy || !canNext}
-            onClick={onNext}
-          />
-        )}
-      </footer>
+      {step !== 1 && (
+        <footer class="fixed inset-x-0 bottom-14 z-10 flex items-center justify-between gap-2 border-t border-surface-2 bg-surface p-3 lg:static lg:border-0 lg:bg-transparent lg:p-0">
+          {step === 0 ? (
+            <IconButton
+              icon="ocr-run"
+              label={t('claim.capture.read')}
+              showLabel
+              variant="primary"
+              class="ml-auto"
+              disabled={busy || !claim || pagesCount === 0}
+              onClick={() => void goTo(1)}
+            />
+          ) : (
+            <IconButton icon="camera" label={t('claim.capture.more')} showLabel disabled={busy} onClick={onBack} />
+          )}
+        </footer>
+      )}
     </section>
   )
 }

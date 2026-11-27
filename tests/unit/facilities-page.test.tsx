@@ -187,19 +187,25 @@ describe('facilities.search.empty', () => {
 })
 
 describe('facilities.blacklist.view', () => {
-  it('facilities.blacklist.view: the excluded view lists only blacklisted facilities under the warning', async () => {
+  it('facilities.blacklist.view: the link in the filters opens the excluded view, closing the narrow sheet', async () => {
     render(<FacilitiesPage />)
     await screen.findByText('4 cơ sở')
 
-    const toggle = screen.getByRole('button', { name: 'Cơ sở loại trừ' })
-    expect(toggle).toHaveAttribute('aria-pressed', 'false')
-    fireEvent.click(toggle)
+    fireEvent.click(screen.getByRole('button', { name: 'Mở bộ lọc' }))
+    const sheet = screen.getByRole('dialog', { name: 'Bộ lọc' })
+    fireEvent.click(within(sheet).getByRole('button', { name: 'Tra cứu cơ sở loại trừ' }))
 
     expect(await screen.findByText('1 cơ sở')).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Cơ sở loại trừ' })).toHaveAttribute('aria-pressed', 'true')
+    expect(screen.queryByRole('dialog', { name: 'Bộ lọc' })).toBeNull()
     expect(resultNames()).toEqual(['Bệnh viện Loại Trừ Demo'])
     expect(screen.getByText(/PTI không chi trả chi phí khám, điều trị tại các cơ sở loại trừ/)).toBeInTheDocument()
     expect(location.hash).toBe('#/facilities?v=blacklist')
+    expect(screen.queryByRole('button', { name: 'Tra cứu cơ sở loại trừ' })).toBeNull()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Về cơ sở bảo lãnh' }))
+    expect(await screen.findByText('4 cơ sở')).toBeInTheDocument()
+    expect(location.hash).toBe('#/facilities')
+    expect(screen.queryByText(/PTI không chi trả chi phí khám/)).toBeNull()
   })
 })
 
@@ -210,7 +216,16 @@ describe('facilities.blacklist.separate', () => {
 
     expect(resultNames()).not.toContain('Bệnh viện Loại Trừ Demo')
     expect(screen.queryByText(/PTI không chi trả chi phí khám/)).toBeNull()
-    expect(screen.getByRole('button', { name: 'Cơ sở loại trừ' })).toHaveAttribute('aria-pressed', 'false')
+  })
+})
+
+describe('facilities.blacklist.compact', () => {
+  it('facilities.blacklist.compact: the default view shows no "Cơ sở loại trừ" button in the results header', async () => {
+    render(<FacilitiesPage />)
+    await screen.findByText('4 cơ sở')
+
+    expect(screen.queryByRole('button', { name: 'Cơ sở loại trừ' })).toBeNull()
+    expect(screen.getByRole('button', { name: 'Tra cứu cơ sở loại trừ' })).toBeInTheDocument()
   })
 })
 

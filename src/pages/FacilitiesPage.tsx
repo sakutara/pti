@@ -193,6 +193,18 @@ export function FacilitiesPage() {
           value={{ province: filters.province, services: filters.services }}
           onChange={onFacetsChange}
         />
+        {!filters.blacklisted && (
+          <button
+            type="button"
+            onClick={() => {
+              setSheetOpen(false)
+              setParams({ v: 'blacklist' })
+            }}
+            class="min-h-11 justify-self-start text-fluid-sm text-ink-muted underline focus-visible:outline-2 focus-visible:outline-accent"
+          >
+            {t('facilities.blacklist.lookup')}
+          </button>
+        )}
       </section>
 
       <section
@@ -201,18 +213,20 @@ export function FacilitiesPage() {
       >
         <div class="grid gap-2">
           <div class="flex flex-wrap items-center gap-2">
-            <IconButton
-              icon="ban"
-              label={t('facilities.view.blacklist')}
-              showLabel
-              aria-pressed={filters.blacklisted}
-              onClick={() => setParams({ v: filters.blacklisted ? '' : 'blacklist' })}
-            />
             <p class="text-fluid-sm font-semibold tabular-nums text-ink">{t('facilities.count', { n: results.length })}</p>
             {anyFilterActive && (
               <IconButton icon="close" label={t('facilities.filters.reset')} showLabel onClick={reset} />
             )}
           </div>
+          {filters.blacklisted && (
+            <IconButton
+              icon="chevron-left"
+              label={t('facilities.blacklist.back')}
+              showLabel
+              class="justify-self-start"
+              onClick={() => setParams({ v: '' })}
+            />
+          )}
           {filters.blacklisted && (
             <p class="flex items-start gap-2 rounded-xl bg-red-50 p-3 text-fluid-sm text-red-700 dark:bg-red-950 dark:text-red-300">
               <Icon name="ban" class="mt-0.5 size-5" />

@@ -9,8 +9,6 @@ export type CardFields = Partial<
     PersonInput,
     | 'fullName'
     | 'dateOfBirth'
-    | 'idNumber'
-    | 'employeeCode'
     | 'tier'
     | 'policyholderName'
     | 'contractCode'
@@ -20,7 +18,7 @@ export type CardFields = Partial<
   >
 >
 
-type TextField = 'fullName' | 'policyholderName' | 'contractCode' | 'cardNumber' | 'idNumber' | 'employeeCode'
+type TextField = 'fullName' | 'policyholderName' | 'contractCode' | 'cardNumber'
 
 /** Labels on folded text (no accents, lower case). Order matters: the first label found on a line wins. */
 const LABELS: { field: TextField | 'dateOfBirth' | 'validity' | 'tier'; pattern: RegExp }[] = [
@@ -28,8 +26,6 @@ const LABELS: { field: TextField | 'dateOfBirth' | 'validity' | 'tier'; pattern:
   { field: 'validity', pattern: /\b(hieu luc|thoi han|thoi gian bao hiem|valid(ity)?|effective|expir(y|ation|e)|het han|tu ngay|period)\b/ },
   { field: 'contractCode', pattern: /\b(so hop dong|hop dong so|ma hop dong|so hd[il]?|hd so|policy (no\w?|number|code)|contract (no|number))\b/ },
   { field: 'cardNumber', pattern: /\b(so the|ma the|the so|card (no|number|id)|member (no|id|number)|so gcn|so giay chung nhan|certificate (no|number)|ma so the|ma ndbh|insured id)\b/ },
-  { field: 'idNumber', pattern: /\b(cccd|cmnd|can cuoc|so dinh danh|id (no|number)|passport|ho chieu)\b/ },
-  { field: 'employeeCode', pattern: /\b(ma (so )?nhan vien|ma nv|msnv|employee (id|no|code)|staff (id|no))\b/ },
   { field: 'tier', pattern: /\b(hang|chuong trinh|goi|plan|class|level)\b/ },
   { field: 'policyholderName', pattern: /\b(ben mua bao hiem|nguoi mua bao hiem|chu hop dong|chu hd[il]?|don vi|cong ty|to chuc|policy ?holder|company|employer|corporate)\b/ },
   { field: 'fullName', pattern: /\b(ho (va )?ten|ten nguoi duoc bao hiem|nguoi duoc bao hiem|ndbh|full ?name|insured( person| name)?|name|member)\b/ },
@@ -161,11 +157,6 @@ export function parseCardText(lines: readonly string[], today: string): CardFiel
       case 'fullName': {
         const name = cleanName(value)
         if (name) out.fullName ??= name
-        break
-      }
-      case 'idNumber': {
-        const digits = value.replace(/[\s.]/g, '').match(/[A-Z]?\d{8,12}/i)?.[0]
-        if (digits) out.idNumber ??= digits.toUpperCase()
         break
       }
       case 'policyholderName': {

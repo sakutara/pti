@@ -7,6 +7,8 @@ import { createAccount } from '../../src/data/account-repo'
 import { accountState, loadAccount } from '../../src/data/account-state'
 import { resetDatasetCache } from '../../src/data/datasets'
 import { startOcrQueue } from '../../src/data/ocr-queue'
+import { ocrModel, OCR_MODEL_BYTES } from '../../src/data/ocr-model'
+import ocrDocs from '../fixtures/ocr-docs.json'
 import { db, newId, now } from '../../src/db/db'
 import type { Claim, ClaimFlags, ClaimType } from '../../src/domain/claim-types'
 import type { DocumentRecord } from '../../src/domain/document-types'
@@ -41,6 +43,11 @@ vi.mock('../../src/data/documents-repo', async (importOriginal) => {
   }
 })
 vi.mock('../../src/data/ocr-queue', () => ({ startOcrQueue: vi.fn(async () => {}) }))
+// The model is not downloaded in tests; each test sets ocrModel.value itself.
+vi.mock('../../src/data/ocr-model', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../src/data/ocr-model')>()),
+  initOcrModel: vi.fn(async () => {}),
+}))
 
 const PUBLIC = join(process.cwd(), 'public')
 const TODAY = '2026-11-26'
@@ -200,46 +207,51 @@ beforeEach(async () => {
   accountId = created.account.id
   await loadAccount(db)
   vi.mocked(startOcrQueue).mockClear()
+  ocrModel.value = { state: 'absent', loaded: 0, total: OCR_MODEL_BYTES }
   Object.assign(URL, { createObjectURL: vi.fn(() => 'blob:mock'), revokeObjectURL: vi.fn() })
   expect(accountState.value.status).toBe('ready')
 })
 
 const button = (name: string | RegExp) => screen.getByRole('button', { name })
 
-describe('claims.wizard.create-draft: the first two steps', () => {
-  it('claims.wizard.create-draft: picking the holder and outpatient and continuing stores a draft claim', async () => {
+/** A picked photo, shaped like a File (name and type) on Node's Blob so its bytes can be read. */
+const pickedFile = (name = 'page.jpg') =>
+  Object.assign(new NodeBlob(['page'], { type: 'image/jpeg' }), { name }) as unknown as File
+
+describe('claims.wizard.create-draft: the capture step', () => {
+  it('claims.wizard.create-draft: picking the holder and adding the first photo stores a draft with one page waiting to be read', async () => {
     setRoute('/claims/new')
     render(<ClaimWizard />)
 
     fireEvent.click(await screen.findByRole('button', { name: /Nguyễn Văn A/ }))
-    fireEvent.click(button('Tiếp'))
-    fireEvent.click(await screen.findByRole('button', { name: 'Ngoại trú' }))
-    fireEvent.click(button('Tiếp'))
+    const picker = document.querySelector('[data-testid="claim-pick"]') as HTMLInputElement
+    fireEvent.change(picker, { target: { files: [pickedFile()] } })
 
     await waitFor(async () => {
-      const rows = await db.claims.toArray()
-      expect(rows).toHaveLength(1)
-      expect(rows[0]).toMatchObject({ status: 'draft', personId: holder.id, type: 'outpatient' })
+      const claims = await db.claims.toArray()
+      expect(claims).toHaveLength(1)
+      expect(claims[0]).toMatchObject({ status: 'draft', personId: holder.id })
+      const docs = await db.documents.toArray()
+      expect(docs).toHaveLength(1)
+      expect(docs[0]).toMatchObject({ claimId: claims[0].id, personId: holder.id, category: 'other', ocrStatus: 'pending' })
     })
     await waitFor(() => expect(route.value.path).toMatch(/^\/claims\/[^/]+\/edit$/))
   })
 
-  it('claims.wizard.create-draft: no draft is stored until the type is chosen', async () => {
+  it('claims.wizard.create-draft: no draft is stored before a page is added', async () => {
     setRoute('/claims/new')
     render(<ClaimWizard />)
 
     fireEvent.click(await screen.findByRole('button', { name: /Nguyễn Văn A/ }))
-    fireEvent.click(button('Tiếp'))
-    await screen.findByRole('button', { name: 'Ngoại trú' })
-
+    expect(await screen.findByRole('button', { name: 'Chụp ảnh' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Chọn ảnh hoặc PDF' })).toBeInTheDocument()
     expect(await db.claims.count()).toBe(0)
   })
 
   it('claims.wizard.fields: the type step offers outpatient, dental, optical, inpatient and maternity to an employee', async () => {
-    setRoute('/claims/new')
+    const claim = await seedClaim({ wizardStep: 2 })
+    setRoute(`/claims/${claim.id}/edit`)
     render(<ClaimWizard />)
-    fireEvent.click(await screen.findByRole('button', { name: /Nguyễn Văn A/ }))
-    fireEvent.click(button('Tiếp'))
 
     for (const label of ['Ngoại trú', 'Răng', 'Kính mắt', 'Nội trú', 'Thai sản']) {
       expect(await screen.findByRole('button', { name: label })).toBeInTheDocument()
@@ -249,25 +261,82 @@ describe('claims.wizard.create-draft: the first two steps', () => {
   it('claims.check.optical-dependent: a dependent is not offered the optical claim type', async () => {
     const child = personOf({ relation: 'child', memberType: 'sponsored', fullName: 'Trần Văn C', dateOfBirth: '2015-01-01' })
     await db.persons.put(child)
-    setRoute('/claims/new')
+    const claim = await seedClaim({ personId: child.id, wizardStep: 2 })
+    setRoute(`/claims/${claim.id}/edit`)
     render(<ClaimWizard />)
-    fireEvent.click(await screen.findByRole('button', { name: /Trần Văn C/ }))
-    fireEvent.click(button('Tiếp'))
 
     await screen.findByRole('button', { name: 'Ngoại trú' })
     expect(screen.queryByRole('button', { name: 'Kính mắt' })).toBeNull()
   })
 
   it('claims.wizard.accident-excluded: no accident type is offered and the PTI hotline is shown', async () => {
-    setRoute('/claims/new')
+    const claim = await seedClaim({ wizardStep: 2 })
+    setRoute(`/claims/${claim.id}/edit`)
     render(<ClaimWizard />)
-    fireEvent.click(await screen.findByRole('button', { name: /Nguyễn Văn A/ }))
-    fireEvent.click(button('Tiếp'))
 
     expect(await screen.findByText(/Tai nạn và tử vong không làm qua app/)).toBeInTheDocument()
     expect(screen.getByText(/1900 5454 75/)).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /Tai nạn/ })).toBeNull()
     expect(document.body.textContent ?? '').not.toContain(MISSING)
+  })
+})
+
+describe('claims.wizard.no-model: the reading step', () => {
+  it('claims.wizard.no-model: without the model the download is offered and skipping fills the fields by hand', async () => {
+    const claim = await seedClaim({ wizardStep: 1 })
+    await seedDoc({ claimId: claim.id, category: 'other', ocrStatus: 'pending', fileIds: ['file-1'] })
+    setRoute(`/claims/${claim.id}/edit`)
+    render(<ClaimWizard />)
+
+    expect(await screen.findByRole('button', { name: 'Tải bộ đọc chữ' })).toBeInTheDocument()
+    expect(screen.getByText(/Đọc chứng từ trên máy cần bộ đọc chữ/)).toBeInTheDocument()
+    fireEvent.click(button('Bỏ qua, tự điền'))
+
+    await waitFor(async () => expect((await db.claims.get(claim.id))?.wizardStep).toBe(2))
+    expect(await screen.findByLabelText('Lý do (ngắn gọn)')).toBeInTheDocument()
+  })
+
+  it('claims.wizard.no-model: the reading progress counts the pages read', async () => {
+    const claim = await seedClaim({ wizardStep: 1 })
+    await seedDoc({ claimId: claim.id, category: 'other', ocrStatus: 'done', ocrText: 'ĐƠN THUỐC', fileIds: ['file-1'] })
+    await seedDoc({ claimId: claim.id, category: 'other', ocrStatus: 'pending', fileIds: ['file-2'] })
+    setRoute(`/claims/${claim.id}/edit`)
+    render(<ClaimWizard />)
+
+    expect(await screen.findByText('Đã đọc 1/2 trang')).toBeInTheDocument()
+    expect(screen.getByRole('progressbar')).toHaveAttribute('value', '1')
+  })
+})
+
+describe('claims.wizard.prefilled: reading fills the check step', () => {
+  it('claims.wizard.prefilled: when the pages are read the check step opens with diagnosis and reason filled', async () => {
+    ocrModel.value = { state: 'ready', loaded: 0, total: OCR_MODEL_BYTES }
+    const claim = await seedClaim({ wizardStep: 1 })
+    await seedDoc({
+      claimId: claim.id,
+      category: 'prescription',
+      ocrStatus: 'done',
+      ocrText: ocrDocs.prescription.join('\n'),
+      docDate: '2026-11-15',
+      fileIds: ['file-1'],
+    })
+    await seedDoc({
+      claimId: claim.id,
+      category: 'invoice',
+      ocrStatus: 'done',
+      ocrText: ocrDocs.einvoice.join('\n'),
+      amount: 1250000,
+      amountSource: 'ocr',
+      docDate: '2026-11-15',
+      fileIds: ['file-2'],
+    })
+    setRoute(`/claims/${claim.id}/edit`)
+    render(<ClaimWizard />)
+
+    await waitFor(async () => expect((await db.claims.get(claim.id))?.wizardStep).toBe(2))
+    expect(await screen.findByDisplayValue('J02.9 - Viêm họng cấp, không xác định')).toBeInTheDocument()
+    expect(screen.getByDisplayValue('Viêm họng cấp')).toBeInTheDocument()
+    expect(startOcrQueue).toHaveBeenCalled()
   })
 })
 
@@ -303,7 +372,6 @@ describe('claims.wizard.fields: treatment step and resume', () => {
 
     const facility = await screen.findByLabelText('Cơ sở y tế')
     fireEvent.input(facility, { target: { value: 'Phòng khám Gia Đình Mới' } })
-    fireEvent.click(button('Tiếp'))
 
     await waitFor(async () => {
       const stored = await db.claims.get(claim.id)
@@ -320,7 +388,6 @@ describe('claims.wizard.fields: treatment step and resume', () => {
     const suggestions = await screen.findAllByRole('button', { name: /Bạch Mai/ })
     expect(suggestions.length).toBeLessThanOrEqual(8)
     fireEvent.click(suggestions[0])
-    fireEvent.click(button('Tiếp'))
 
     await waitFor(async () => {
       const stored = await db.claims.get(claim.id)
@@ -329,24 +396,31 @@ describe('claims.wizard.fields: treatment step and resume', () => {
     })
   })
 
-  it('claims.wizard.resume: a draft whose treatment step is done opens at the invoices step with earlier answers', async () => {
-    const claim = await seedClaim({ wizardStep: 3, reason: 'Đau họng', diagnosis: 'Viêm họng cấp' })
+  it('claims.wizard.resume: a draft at the check step opens there with the fields filled in', async () => {
+    const claim = await seedClaim({ wizardStep: 4, reason: 'Đau họng', diagnosis: 'Viêm họng cấp' })
     setRoute(`/claims/${claim.id}/edit`)
     render(<ClaimWizard />)
 
-    expect(await screen.findByText('Bước 4 / 6: Hóa đơn')).toBeInTheDocument()
-    fireEvent.click(button('Quay lại'))
-    expect(await screen.findByDisplayValue('Đau họng')).toBeInTheDocument()
+    expect(await screen.findByText('Bước 3 / 3: Kiểm tra và gửi')).toBeInTheDocument()
+    expect(screen.getByDisplayValue('Đau họng')).toBeInTheDocument()
     expect(screen.getByDisplayValue('Viêm họng cấp')).toBeInTheDocument()
   })
 
-  it('claims.wizard.offline: saving a treatment step queues a claim.upsert op in the same write', async () => {
+  it('claims.wizard.resume: an old step number from the six-step wizard shows the check step too', async () => {
+    const claim = await seedClaim({ wizardStep: 5 })
+    setRoute(`/claims/${claim.id}/edit`)
+    render(<ClaimWizard />)
+
+    expect(await screen.findByText('Bước 3 / 3: Kiểm tra và gửi')).toBeInTheDocument()
+  })
+
+  it('claims.wizard.offline: a treatment change is saved after a pause and queues a claim.upsert op', async () => {
     const claim = await seedClaim({ wizardStep: 2 })
     setRoute(`/claims/${claim.id}/edit`)
     render(<ClaimWizard />)
 
     fireEvent.input(await screen.findByLabelText('Lý do (ngắn gọn)'), { target: { value: 'Đau bụng' } })
-    fireEvent.click(button('Tiếp'))
+    expect((await db.claims.get(claim.id))?.reason).toBe('')
 
     await waitFor(async () => {
       const ops = await db.outbox.toArray()
@@ -361,7 +435,6 @@ describe('claims.wizard.fields: treatment step and resume', () => {
     render(<ClaimWizard />)
 
     fireEvent.input(await screen.findByLabelText('Lý do (ngắn gọn)'), { target: { value: 'Viêm họng' } })
-    fireEvent.click(button('Tiếp'))
 
     await waitFor(async () => {
       expect(await db.claims.get(claim.id)).toMatchObject({ status: 'draft', reason: 'Viêm họng' })
@@ -503,7 +576,7 @@ describe('claims.invoices: invoices step totals and actions', () => {
     const claim = await seedClaim({ wizardStep: 3, ...over })
     setRoute(`/claims/${claim.id}/edit`)
     render(<ClaimWizard />)
-    await screen.findByText('Bước 4 / 6: Hóa đơn')
+    await screen.findByText('Bước 3 / 3: Kiểm tra và gửi')
     return claim
   }
 
@@ -528,12 +601,6 @@ describe('claims.invoices: invoices step totals and actions', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Xác nhận 200.000 đ' }))
 
     await waitFor(async () => expect((await db.documents.get(doc.id))?.amountConfirmed).toBe(true))
-  })
-
-  it('claims.wizard.next-icon: the Tiếp button puts its chevron after the label', async () => {
-    await openInvoices()
-    const next = screen.getByRole('button', { name: 'Tiếp' })
-    expect(next.className).toContain('flex-row-reverse')
   })
 
   it('claims.invoices.total: two confirmed invoices of 300000 and 450000 total 750.000 đ', async () => {
@@ -579,7 +646,8 @@ describe('claims.invoices: invoices step totals and actions', () => {
     await seedDoc({ claimId: other.id, amount: 999000, amountConfirmed: true, amountSource: 'manual' })
     const library = await seedDoc({ claimId: null, amount: 120000, amountConfirmed: true, amountSource: 'manual' })
 
-    fireEvent.click(button('Chọn từ kho'))
+    const invoices = document.getElementById('claim-section-invoices') as HTMLElement
+    fireEvent.click(within(invoices).getByRole('button', { name: 'Chọn từ kho' }))
     expect(await screen.findByRole('button', { name: /120\.000 đ/ })).toBeInTheDocument()
     expect(screen.queryByText('999.000 đ')).toBeNull()
     fireEvent.click(screen.getByRole('button', { name: /120\.000 đ/ }))
@@ -685,5 +753,21 @@ describe('claims.docs: documents step', () => {
       expect((await db.documents.get(doc.id))?.claimId).toBe(claim.id)
     })
     expect((await db.claims.get(claim.id))?.status).toBe('need_info')
+  })
+})
+
+describe('claims.wizard.pages: pages of the claim on the check step', () => {
+  it('claims.wizard.pages: removing a page detaches it from the claim and deletes it', async () => {
+    const claim = await seedClaim({ wizardStep: 2 })
+    const page = await seedDoc({ claimId: claim.id, category: 'prescription', ocrStatus: 'pending', fileIds: ['file-1'] })
+    setRoute(`/claims/${claim.id}/edit`)
+    render(<ClaimWizard />)
+
+    expect(await screen.findByText('Chờ đọc')).toBeInTheDocument()
+    fireEvent.click(await screen.findByRole('button', { name: 'Bỏ trang Đơn thuốc' }))
+
+    await waitFor(async () => {
+      expect(await db.documents.get(page.id)).toMatchObject({ claimId: null, deleted: 1 })
+    })
   })
 })

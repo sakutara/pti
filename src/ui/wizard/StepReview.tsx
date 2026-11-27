@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'preact/hooks'
 import { buildClaimFiles, canBuild, readiness, type ClaimContext } from '../../data/send-claim'
 import { db } from '../../db/db'
 import type { Account, Person } from '../../domain/types'
-import type { Claim, WizardStep } from '../../domain/claim-types'
+import type { Claim } from '../../domain/claim-types'
 import type { DocumentRecord } from '../../domain/document-types'
 import type { FormFieldKey } from '../../domain/claim-form'
 import type { AdministratorConfig, ClaimRequirements } from '../../domain/requirements-schema'
@@ -22,19 +22,20 @@ export interface StepReviewProps {
   persons: Person[]
   /** Documents of the claim. */
   documents: DocumentRecord[]
-  onGoTo(step: WizardStep): void
+  /** Scrolls the check page to the section where a missing item is fixed. */
+  onFocusSection(sectionId: string): void
   /** Called after the claim or its files change, so the wizard re-reads them. */
   onChanged(): void
 }
 
-/** Where the fix for a missing form field is made. Person and account fields open their own page. */
-const FIELD_STEP: Partial<Record<FormFieldKey, WizardStep>> = {
-  reason: 2,
-  visitDate: 2,
-  facilityName: 2,
-  diagnosis: 2,
-  invoices: 3,
-  unconfirmedInvoices: 3,
+/** Where the fix for a missing form field is made: a section of the check page. Person and account fields open their own page. */
+const FIELD_SECTION: Partial<Record<FormFieldKey, string>> = {
+  reason: 'claim-section-treatment',
+  visitDate: 'claim-section-treatment',
+  facilityName: 'claim-section-treatment',
+  diagnosis: 'claim-section-treatment',
+  invoices: 'claim-section-invoices',
+  unconfirmedInvoices: 'claim-section-invoices',
 }
 const PATIENT_FIELDS: FormFieldKey[] = ['patientName', 'patientDob', 'patientTier', 'policyholderName', 'contractCode', 'patientPhone']
 const HOLDER_FIELDS: FormFieldKey[] = ['employeeName', 'employeeCode', 'jobTitle', 'employeeEmail']
@@ -42,11 +43,11 @@ const HOLDER_FIELDS: FormFieldKey[] = ['employeeName', 'employeeCode', 'jobTitle
 const SENDABLE = ['draft', 'ready', 'need_info']
 
 /**
- * Step 6: the review. Lists what is still missing (required documents and form fields, each with a link back to
+ * The last section of the check step: the review. Lists what is still missing (required documents and form fields, each with a link back to
  * where it is fixed), previews the claim form, builds the two PDFs and then offers the send step. Building works
  * offline; sending is in SendSteps.
  */
-export function StepReview({ claim, account, administrator, requirements, persons, documents, onGoTo, onChanged }: StepReviewProps) {
+export function StepReview({ claim, account, administrator, requirements, persons, documents, onFocusSection, onChanged }: StepReviewProps) {
   const patient = persons.find((p) => p.id === claim.personId) ?? null
   const holder = persons.find((p) => p.role === 'holder' && p.deleted === 0) ?? null
   const [busy, setBusy] = useState(false)
@@ -85,8 +86,8 @@ export function StepReview({ claim, account, administrator, requirements, person
     if (PATIENT_FIELDS.includes(key)) return navigate(`/account/person/${patientId}`)
     if (HOLDER_FIELDS.includes(key)) return navigate(`/account/person/${holderId}`)
     if (key === 'bank') return navigate('/account')
-    const step = FIELD_STEP[key]
-    if (step !== undefined) onGoTo(step)
+    const section = FIELD_SECTION[key]
+    if (section !== undefined) onFocusSection(section)
   }
 
   async function openPreview() {
@@ -144,7 +145,7 @@ export function StepReview({ claim, account, administrator, requirements, person
             {r.missingDocs.map((req) => (
               <li key={req.id} class="flex flex-wrap items-center justify-between gap-2 text-fluid-sm text-ink">
                 <span>{req.title}</span>
-                <IconButton icon="page-add" label={t('claim.review.addDocs')} showLabel onClick={() => onGoTo(4)} />
+                <IconButton icon="page-add" label={t('claim.review.addDocs')} showLabel onClick={() => onFocusSection('claim-section-documents')} />
               </li>
             ))}
             {r.missingFields.map((key) => (

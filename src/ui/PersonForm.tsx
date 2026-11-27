@@ -2,10 +2,8 @@ import type { MemberType, PersonInput, Relation, Tier } from '../domain/types'
 import { t } from '../i18n'
 
 type OptionalTextField =
-  | 'idNumber'
   | 'phone'
   | 'email'
-  | 'address'
   | 'employeeCode'
   | 'jobTitle'
   | 'policyholderName'
@@ -16,10 +14,8 @@ type OptionalTextField =
 
 /** Optional fields in display order. Dates use type="date"; everything else is text. */
 const OPTIONAL_FIELDS: { field: OptionalTextField; label: string; inputMode?: 'tel' | 'email' }[] = [
-  { field: 'idNumber', label: 'person.idNumber' },
   { field: 'phone', label: 'person.phone', inputMode: 'tel' },
   { field: 'email', label: 'person.email', inputMode: 'email' },
-  { field: 'address', label: 'person.address' },
   { field: 'employeeCode', label: 'person.employeeCode' },
   { field: 'jobTitle', label: 'person.jobTitle' },
   { field: 'policyholderName', label: 'person.policyholderName' },
@@ -28,6 +24,9 @@ const OPTIONAL_FIELDS: { field: OptionalTextField; label: string; inputMode?: 't
   { field: 'cardValidFrom', label: 'person.cardValidFrom' },
   { field: 'cardValidTo', label: 'person.cardValidTo' },
 ]
+
+/** Fields only the employee (holder) keeps; a dependent never shows them. */
+const HOLDER_ONLY: ReadonlySet<OptionalTextField> = new Set(['phone', 'email', 'employeeCode', 'jobTitle'])
 
 /** Fields whose value is a YYYY-MM-DD date rather than free text. */
 const DATE_FIELDS: ReadonlySet<OptionalTextField> = new Set(['cardValidFrom', 'cardValidTo'])
@@ -185,7 +184,7 @@ export function PersonForm({ value, errors, onChange, mode, idPrefix = 'person' 
       <details open class="rounded-xl border border-surface-2 p-3">
         <summary class="min-h-11 cursor-pointer py-2 text-fluid-base font-medium text-ink">{t('person.details')}</summary>
         <div class="grid gap-4 pt-2">
-          {OPTIONAL_FIELDS.map(({ field, label, inputMode }) => {
+          {OPTIONAL_FIELDS.filter(({ field }) => mode === 'holder' || !HOLDER_ONLY.has(field)).map(({ field, label, inputMode }) => {
             const onValue = (e: { currentTarget: HTMLInputElement }) => setOptional(field, e.currentTarget.value)
             return (
               <div key={field}>

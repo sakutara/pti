@@ -148,16 +148,25 @@ test.describe('wide layout', () => {
     expect(await page.evaluate(() => history.length)).toBe(before)
   })
 
-  test('facilities.blacklist.view: the excluded view shows the warning and marks the toggle pressed', async ({ page }) => {
+  test('facilities.blacklist.view: the link opens the excluded view with the warning and a way back', async ({ page }) => {
     await page.goto('./')
     await onboard(page)
     await openFacilities(page)
 
-    const toggle = page.getByRole('button', { name: 'Cơ sở loại trừ', exact: true })
-    await toggle.click()
-    await expect(toggle).toHaveAttribute('aria-pressed', 'true')
+    await expect(page.getByRole('button', { name: 'Cơ sở loại trừ', exact: true })).toHaveCount(0)
+    // Wide layout: the filters column is always visible, so the link is clicked directly (no sheet).
+    const defaultCount = await page.getByText(/^\d+ cơ sở$/).textContent()
+    await page.getByRole('button', { name: 'Tra cứu cơ sở loại trừ', exact: true }).click()
+    await expect(page).toHaveURL(/#\/facilities\?v=blacklist$/)
     await expect(page.getByText(/PTI không chi trả chi phí khám, điều trị tại các cơ sở loại trừ/)).toBeVisible()
+    await expect(page.locator(`a[href="${BACH_MAI_HREF}"]`)).toHaveCount(0)
+    await expect(page.getByRole('button', { name: 'Về cơ sở bảo lãnh', exact: true })).toBeVisible()
+    await expect(page.getByText(/^\d+ cơ sở$/)).not.toHaveText(defaultCount ?? '')
     await expectNoHorizontalScroll(page)
+
+    await page.getByRole('button', { name: 'Về cơ sở bảo lãnh', exact: true }).click()
+    await expect(page).toHaveURL(/#\/facilities$/)
+    await expect(page.getByText(/PTI không chi trả chi phí khám/)).toBeHidden()
   })
 })
 

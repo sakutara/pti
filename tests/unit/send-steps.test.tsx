@@ -304,7 +304,7 @@ function Review({ administrator = ADMINISTRATOR }: { administrator?: Administrat
       requirements={REQUIREMENTS}
       persons={snap.persons}
       documents={snap.documents}
-      onGoTo={() => {}}
+      onFocusSection={() => {}}
       onChanged={load}
     />
   )
