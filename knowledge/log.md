@@ -1,5 +1,10 @@
 # Log
 
+## 2026-11-29
+
+- build: chuyển skill pwa-miniapp-sdd và các script build/deploy/autobuild vào orchestra chung; deploy build thẳng vào docs/ (.nojekyll rỗng, CNAME); xoá 0013, agents pwa-*, scripts riêng
+- decisions: 0016 thay 0013: branch/worktree cục bộ, PR mô phỏng trên máy, remote chỉ có main; dùng đội agent orchestra chung (~/.claude/agents/orch-*, ~/.claude/skills/orchestra), profile riêng của pti ở .claude/orchestra.md
+
 ## 2026-11-28
 
 - build: change scan-first-claims (kế hoạch Opus, thực thi Haiku 5.5): hồ sơ 3 bước Chụp → Đọc (OCR mọi trang, phân loại, trích xuất loại/ngày/cơ sở/chẩn đoán/số tiền) → Kiểm tra & gửi; bỏ CCCD, địa chỉ, dữ liệu thừa của người thân (DB v5); nút Quyền lợi dưới ảnh thẻ; cơ sở loại trừ thành liên kết nhỏ

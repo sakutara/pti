@@ -63,7 +63,7 @@ context: |
   ## Conventions
   - Scenario IDs `<capability>.<behavior>.<variant>`; tests are named with them.
   - Data-writing requirements need `.offline` and `.resync` scenarios; UI requirements need `.layout.narrow`, `.layout.wide` and, for icon-only controls, `.a11y`.
-  - Design and specs: Opus 5.5. Tests and code: Haiku 5.5 (`pwa-implementer`), strict TDD.
+  - Built by the orchestra team (~/.claude/skills/orchestra): PO writes proposal.md, SA design.md + OKF, TL delta specs + tasks.md and reviews, Dev strict TDD, QA re-verifies, DevOps deploys.
 
 rules:
   proposal:

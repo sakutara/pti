@@ -33,3 +33,7 @@ playwright-report/
 .autobuild/
 .claude/settings.local.json
 dist-gmail-e2e
+
+# Orchestra: trạng thái làm việc cục bộ và worktree của task (decision 0016)
+.orchestra/
+.claude/worktrees/

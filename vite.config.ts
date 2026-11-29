@@ -9,8 +9,8 @@ const base = process.env.BASE_PATH ?? '/'
 
 export default defineConfig({
   base,
-  // The Gmail e2e build writes elsewhere (PTI_OUT_DIR) so that dist/, the one publish-docs copies, never holds it.
-  build: { outDir: process.env.PTI_OUT_DIR ?? 'dist' },
+  // OUT_DIR: orchestra autobuild builds into .autobuild/dist, the Pages deploy straight into docs/, the Gmail e2e build into dist-gmail-e2e.
+  build: { outDir: process.env.OUT_DIR ?? 'dist' },
   plugins: [
     preact(),
     tailwindcss(),

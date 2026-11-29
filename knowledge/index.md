@@ -20,7 +20,7 @@ okf_version: "0.2"
 * [0009 Tên miền pti.fiddle.vn](decisions/0009-custom-domain.md) - Base path /, CNAME, origin OAuth
 * [0010 Gửi bằng Gmail API](decisions/0010-gmail-api-submission.md) - gmail.send từ trình duyệt, xác minh với Google, mailto dự phòng
 * [0011 Ưu tiên bảng tóm tắt hợp đồng](decisions/0011-policy-summary-precedence.md) - Hạn 365 ngày, tiêu đề, 15 MB, nộp bản gốc
-* [0013 Chỉ dùng main](decisions/0013-main-only.md) - Không branch, không worktree, deploy từ docs/
+* [0016 Branch cục bộ, PR trên máy](decisions/0016-local-branches-orchestra.md) - Worktree mỗi task, TL merge, remote chỉ có main
 * [0014 Bản đồ CSYT](decisions/0014-facility-map.md) - Google Maps, toạ độ Nominatim, vị trí chỉ trong bộ nhớ
 * [0015 Ảnh thẻ lên đầu, cài đặt dùng chung](decisions/0015-card-first-shared-settings.md) - Chỉ mặt trước + OCR, Marsh cố định, ngân hàng chỉ của nhân viên
 * [0012 Phạm vi và các điểm đã chốt](decisions/0012-scope-answers.md) - Không làm tai nạn/tử vong, con đến 25 tuổi, dữ liệu công khai
@@ -55,7 +55,7 @@ okf_version: "0.2"
 
 # Playbooks
 
-* [Deploy to GitHub Pages](playbooks/deploy.md) - Local build, publish docs/ on main
+* [Deploy to GitHub Pages](playbooks/deploy.md) - Build thẳng vào docs/ (.nojekyll, CNAME), push main
 * [Xác minh OAuth với Google](playbooks/google-oauth-verification.md) - Màn hình đồng ý, Search Console, video demo
 * [Làm mới dữ liệu PTI](playbooks/refresh-pti-data.md) - Workflow CSYT, duyệt PR, deploy
 * [Cập nhật gói quyền lợi](playbooks/update-benefits.md) - File benefits theo năm hợp đồng

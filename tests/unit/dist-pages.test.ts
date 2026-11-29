@@ -21,11 +21,6 @@ describe.skipIf(!existsSync(dist('index.html')))('public-pages dist', () => {
     expect(readFileSync(dist('privacy/index.html'), 'utf8')).toBe(source('privacy/index.html'))
   })
 
-  it('public-pages.routing.in-dist: postbuild does not overwrite the public pages', () => {
-    const postbuild = readFileSync(resolve(root, 'scripts/postbuild.mjs'), 'utf8')
-    expect(postbuild).not.toMatch(/about|privacy/)
-  })
-
   it('public-pages.routing.not-spa-fallback: built service worker denylists /about/ and /privacy/', () => {
     const sw = readFileSync(dist('sw.js'), 'utf8')
     expect(sw).toContain('/^\\/about\\//')

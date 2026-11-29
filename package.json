@@ -5,15 +5,15 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "tsc -b && vite build && node scripts/postbuild.mjs",
+    "build": "tsc -b && vite build",
     "preview": "vite preview",
     "test": "vitest run",
     "test:watch": "vitest",
     "test:e2e": "playwright test",
-    "deploy": "npm run test && npm run build && node scripts/publish-docs.mjs",
-    "icons:sheet": "node .claude/skills/pwa-miniapp-sdd/scripts/icon-sheet.mjs src/icons > icon-sheet.html",
-    "autobuild": "bash scripts/autobuild.sh --force",
-    "check:okf": "node .claude/skills/pwa-miniapp-sdd/scripts/check-okf.mjs knowledge"
+    "autobuild": "bash ~/.claude/skills/orchestra/scripts/autobuild.sh --force",
+    "deploy": "bash ~/.claude/skills/orchestra/scripts/pages-build.sh",
+    "check:okf": "node ~/.claude/skills/orchestra/scripts/check-okf.mjs knowledge",
+    "icons:sheet": "node ~/.claude/skills/orchestra/scripts/icon-sheet.mjs src/icons > icon-sheet.html"
   },
   "dependencies": {
     "@pdf-lib/fontkit": "1.1.1",
