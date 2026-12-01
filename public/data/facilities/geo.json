@@ -1,6 +1,6 @@
 {
   "source": "OpenStreetMap Nominatim (© OpenStreetMap contributors, ODbL)",
-  "updatedAt": "2026-11-27T05:25:59.435Z",
+  "updatedAt": "2026-12-01T18:57:32.534Z",
   "points": {
     "f-dedeb517e21c": {
       "lat": 21.031271,
@@ -201,9 +201,9 @@
       "key": "Bệnh viện đa khoa Quốc tế Bắc Hà|Số 137 Phố Nguyễn Văn Cừ, Phường Bồ Đề, Thành phố Hà Nội"
     },
     "f-68dcb597cc19": {
-      "lat": 21.028333,
-      "lng": 105.854041,
-      "by": "province",
+      "lat": 21.039336,
+      "lng": 105.751229,
+      "by": "name",
       "key": "Bệnh viện đại học Phenikaa|Tổ 5 Hòe Thị, Phường Xuân Phương, Thành phố Hà Nội"
     },
     "f-f6686d76542b": {
