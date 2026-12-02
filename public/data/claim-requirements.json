@@ -10,7 +10,7 @@
       "Địa chỉ cư trú phải khớp địa chỉ trong hồ sơ y tế; số CCCD được khuyến khích",
       "Hóa đơn xuất đúng ngày khám, hoặc ngày ra viện với nội trú; xuất muộn thì kèm phiếu thu hoặc phiếu xuất thuốc của ngày thực tế",
       "Người được bảo hiểm ký ở ô người mua",
-      "Hóa đơn có bảng kê chi tiết và mã tra cứu hoặc đường link của cơ quan thuế"
+      "Hóa đơn ghi chi tiết từng khoản (hoặc kèm bảng kê) và có mã tra cứu hoặc đường link của cơ quan thuế"
     ]
   },
   "requirements": [
@@ -34,9 +34,9 @@
       "claimTypes": ["outpatient", "dental"],
       "categories": ["invoice-breakdown"],
       "title": "Bảng kê chi tiết",
-      "required": true,
-      "when": { "not": { "all": [{ "flag": "publicFacility" }, { "not": { "totalGte": 1000000 } }] } },
-      "note": "Bệnh viện công có tổng dưới 1.000.000 đ không cần bảng kê.",
+      "required": false,
+      "when": null,
+      "note": "Không bắt buộc: hóa đơn chi tiết có thể thay cho bảng kê.",
       "checklist": [
         "Bảng kê theo từng khoản chi phí đi kèm hóa đơn",
         "Tổng tiền trên bảng kê khớp hóa đơn",
@@ -149,9 +149,9 @@
       "claimTypes": ["inpatient", "maternity"],
       "categories": ["invoice-breakdown"],
       "title": "Bảng kê chi tiết viện phí",
-      "required": true,
-      "when": { "not": { "all": [{ "flag": "publicFacility" }, { "not": { "totalGte": 5000000 } }] } },
-      "note": "Bệnh viện công có tổng dưới 5.000.000 đ không cần bảng kê.",
+      "required": false,
+      "when": null,
+      "note": "Không bắt buộc: hóa đơn chi tiết có thể thay cho bảng kê.",
       "checklist": [
         "Bảng kê theo từng khoản chi phí",
         "Tổng tiền trên bảng kê khớp hóa đơn"

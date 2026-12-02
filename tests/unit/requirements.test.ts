@@ -75,28 +75,19 @@ describe('claims.docs: applicable requirements from the dataset', () => {
     expect(idsOf(reqs)).not.toContain('outpatient.multi-day')
   })
 
-  it('claims.docs.public-breakdown: a public-facility outpatient claim of 900000 does not need the itemised bill', () => {
-    const reqs = applicableRequirements(dataset, claimOf('outpatient', 900000, { publicFacility: true }), NO_DOCS)
-    expect(idsOf(reqs)).not.toContain('common.invoice-breakdown')
-  })
-
-  it('claims.docs.public-breakdown: the same public-facility claim at 1200000 needs the itemised bill', () => {
-    const reqs = applicableRequirements(dataset, claimOf('outpatient', 1200000, { publicFacility: true }), NO_DOCS)
-    expect(idsOf(reqs)).toContain('common.invoice-breakdown')
-  })
-
-  it('claims.docs.public-breakdown: the public-facility inpatient threshold is 5000000, inclusive', () => {
-    const below = applicableRequirements(dataset, claimOf('inpatient', 4999999, { publicFacility: true }), NO_DOCS)
-    const at = applicableRequirements(dataset, claimOf('inpatient', 5000000, { publicFacility: true }), NO_DOCS)
-    expect(idsOf(below)).not.toContain('inpatient.invoice-breakdown')
-    expect(idsOf(at)).toContain('inpatient.invoice-breakdown')
-  })
-
-  it('claims.docs.public-breakdown: the public-facility outpatient threshold is 1000000, inclusive', () => {
-    const below = applicableRequirements(dataset, claimOf('outpatient', 999999, { publicFacility: true }), NO_DOCS)
-    const at = applicableRequirements(dataset, claimOf('outpatient', 1000000, { publicFacility: true }), NO_DOCS)
-    expect(idsOf(below)).not.toContain('common.invoice-breakdown')
-    expect(idsOf(at)).toContain('common.invoice-breakdown')
+  it('claims.docs.breakdown-optional: the itemised bill is optional, never required, at any total or facility', () => {
+    for (const [type, total, flags] of [
+      ['outpatient', 900000, { publicFacility: true }],
+      ['outpatient', 1200000, { publicFacility: true }],
+      ['outpatient', 5000000, {}],
+      ['inpatient', 4999999, { publicFacility: true }],
+      ['inpatient', 9000000, { publicFacility: true }],
+    ] as const) {
+      const reqs = applicableRequirements(dataset, claimOf(type, total, flags), NO_DOCS)
+      const breakdown = reqs.filter((r) => r.id.endsWith('invoice-breakdown'))
+      expect(breakdown.length).toBeGreaterThan(0)
+      expect(breakdown.every((r) => !r.required)).toBe(true)
+    }
   })
 
   it('claims.docs.optical: an optical claim requires the examination record, the glasses prescription and the invoice', () => {
@@ -122,14 +113,13 @@ describe('claims.docs: applicable requirements from the dataset', () => {
 })
 
 describe('claims.docs: missing required documents', () => {
-  it('claims.docs.progress: of 3 required requirements, 2 met leaves one missing', () => {
+  it('claims.docs.progress: of 2 required requirements, 1 met leaves one missing', () => {
     const claim = claimOf('outpatient', 0)
     const reqs = applicableRequirements(dataset, claim, NO_DOCS)
-    expect(reqs.filter((r) => r.required)).toHaveLength(3)
+    expect(reqs.filter((r) => r.required)).toHaveLength(2)
 
-    const docs = [doc('invoice'), doc('prescription')]
-    const missing = missingRequired(reqs, docs)
-    expect(idsOf(missing)).toEqual(['common.invoice-breakdown'])
+    const missing = missingRequired(reqs, [doc('invoice')])
+    expect(idsOf(missing)).toEqual(['outpatient.prescription'])
   })
 
   it('claim-submission.ready.missing: a claim without a prescription lists "Đơn thuốc hoặc sổ khám" as missing', () => {

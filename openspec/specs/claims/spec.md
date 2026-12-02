@@ -129,11 +129,10 @@ The documents step SHALL list the requirements from `claim-requirements.json` th
 - **WHEN** an outpatient claim without flags opens the documents step
 - **THEN** the list contains prescription or medical book and VAT invoice as required
 
-#### Scenario: claims.docs.public-breakdown
-- **GIVEN** an outpatient claim of 900000 flagged as a public facility
+#### Scenario: claims.docs.breakdown-optional
+- **GIVEN** a claim of any type, total or facility (including a public facility above 1000000 / 5000000)
 - **WHEN** the documents step opens
-- **THEN** the itemised bill is not required
-- **AND** with a total of 1200000 it is required
+- **THEN** the itemised bill is listed as optional, never required, because the invoice can replace it
 
 #### Scenario: claims.docs.optical
 - **WHEN** an optical claim opens the documents step

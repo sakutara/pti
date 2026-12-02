@@ -687,18 +687,14 @@ describe('claims.docs: documents step', () => {
     await openDocuments()
     expect(await screen.findByText('Đơn thuốc hoặc sổ khám')).toBeInTheDocument()
     expect(screen.getByText('Hóa đơn tài chính (bản gốc hoặc hóa đơn điện tử PDF)')).toBeInTheDocument()
-    expect(screen.getAllByText('Bắt buộc').length).toBeGreaterThanOrEqual(3)
+    expect(screen.getAllByText('Bắt buộc').length).toBeGreaterThanOrEqual(2)
   })
 
-  it('claims.docs.public-breakdown: the itemised bill is not required at a public facility below 1000000 but is from 1000000', async () => {
-    const flags: ClaimFlags = { publicFacility: true }
-    await openDocuments({ flags, totalClaimed: 900000 })
-    expect(screen.queryByText('Bảng kê chi tiết')).toBeNull()
-  })
-
-  it('claims.docs.public-breakdown: at 1200000 the itemised bill is listed as required', async () => {
+  it('claims.docs.breakdown-optional: the itemised bill is listed as optional, not required, even at a public facility above 1000000', async () => {
     await openDocuments({ flags: { publicFacility: true }, totalClaimed: 1200000 })
-    expect(await screen.findByText('Bảng kê chi tiết')).toBeInTheDocument()
+    const title = await screen.findByText('Bảng kê chi tiết')
+    expect(title).toBeInTheDocument()
+    expect(title.closest('li, article, section, div')?.textContent ?? '').not.toContain('Bắt buộc')
   })
 
   it('claims.docs.optical: the examination record, glasses prescription and invoice are required for an employee', async () => {
@@ -707,26 +703,26 @@ describe('claims.docs: documents step', () => {
     expect(screen.getByText('Đơn kính')).toBeInTheDocument()
   })
 
-  it('claims.docs.progress: 2 of 3 required documents met shows "2/3 chứng từ bắt buộc"', async () => {
+  it('claims.docs.progress: 2 of 2 required documents met shows "2/2 chứng từ bắt buộc"', async () => {
     const claim = await openDocuments()
     await seedDoc({ claimId: claim.id, category: 'invoice', amount: 300000, amountConfirmed: true, amountSource: 'manual' })
     await seedDoc({ claimId: claim.id, category: 'prescription' })
     await db.claims.update(claim.id, { totalClaimed: 300000 })
 
-    expect(await screen.findByText('2/3 chứng từ bắt buộc')).toBeInTheDocument()
+    expect(await screen.findByText('2/2 chứng từ bắt buộc')).toBeInTheDocument()
   })
 
   it('claims.docs.attach: a prescription attached to the claim meets its requirement and counts in the progress', async () => {
     const claim = await openDocuments()
     await seedDoc({ claimId: claim.id, category: 'prescription' })
-    expect(await screen.findByText('1/3 chứng từ bắt buộc')).toBeInTheDocument()
+    expect(await screen.findByText('1/2 chứng từ bắt buộc')).toBeInTheDocument()
   })
 
   it('claims.docs.optional: "Không có" marks an optional requirement as not applicable', async () => {
     const claim = await openDocuments()
-    fireEvent.click(await screen.findByRole('button', { name: 'Không có' }))
+    fireEvent.click(await (await screen.findAllByRole('button', { name: 'Không có' }))[0])
     await waitFor(async () => {
-      expect((await db.claims.get(claim.id))?.notApplicable).toContain('outpatient.lab-result')
+      expect((await db.claims.get(claim.id))?.notApplicable).toContain('common.invoice-breakdown')
     })
   })
 

@@ -46,14 +46,14 @@ Hồ sơ cần xác minh: báo trong 10, xác minh trong 30. Chuyển tiền: 1�
 
 # Chứng từ
 
-- Hóa đơn tài chính (bản gốc) mọi số tiền, kèm bảng kê; có mã tra cứu/đường link với cơ quan thuế; hóa đơn điện tử cần bản
+- Hóa đơn tài chính (bản gốc) mọi số tiền, bảng kê không bắt buộc (hóa đơn chi tiết thay được); có mã tra cứu/đường link với cơ quan thuế; hóa đơn điện tử cần bản
   chuyển đổi. Xuất trong ngày điều trị (ngoại trú, răng) hoặc ngày ra viện (nội trú). Một đơn thuốc không tách nhiều phiếu thu.
   Người mua là **người được bảo hiểm** (họ tên, địa chỉ cư trú khớp hồ sơ y tế; CCCD khuyến khích) và ký ở ô người mua.
 - Chứng từ y tế được dùng bản sao không cần dấu công ty. App coi hóa đơn điện tử PDF được chấp nhận như bình thường ([0012](/decisions/0012-scope-answers.md)). PTI có thể yêu cầu bản gốc.
 - Đơn thuốc: chẩn đoán, ngày, thuốc, chữ ký và họ tên bác sĩ, dấu; không quá 30 ngày thuốc (bệnh dài ngày tối đa 90); mua trong
   5 ngày. Không mua thuốc hoặc không đòi tiền thuốc thì không cần hóa đơn thuốc.
 - Đơn kính có hiệu lực 30 ngày; phải khám tại cơ sở y tế.
-- Bệnh viện công: không cần bảng kê khi nội trú dưới 5.000.000 đ, ngoại trú dưới 1.000.000 đ; đơn in có mã bệnh viện không cần dấu.
+- Bảng kê chi tiết không bắt buộc (cập nhật 2026-12: dùng hóa đơn thay thế); đơn in có mã bệnh viện không cần dấu.
 - Cận lâm sàng không cần phiếu chỉ định nếu phù hợp chẩn đoán, phác đồ và có kết quả, điều trị.
 - Răng: phiếu điều trị ghi nguyên nhân, số răng, vật liệu trám; phim X-quang khi chữa tủy hoặc nhổ răng.
 - Vật lý trị liệu: chỉ định và phác đồ.

@@ -206,12 +206,14 @@ describe('claims.docs.outpatient: claim requirements dataset (real data)', () =>
     expect([...(common?.claimTypes ?? [])].sort()).toEqual([...CLAIM_TYPES].sort())
   })
 
-  it('claims.docs.outpatient: the public hospital breakdown thresholds are 1000000 (outpatient) and 5000000 (inpatient)', () => {
+  it('claims.docs.outpatient: the itemised bill is optional with no threshold condition', () => {
     const data = loadRealRequirements()
     const outpatientBreakdown = data.requirements.find((r) => r.id === 'common.invoice-breakdown')
     const inpatientBreakdown = data.requirements.find((r) => r.id === 'inpatient.invoice-breakdown')
-    expect(JSON.stringify(outpatientBreakdown?.when)).toContain('"totalGte":1000000')
-    expect(JSON.stringify(inpatientBreakdown?.when)).toContain('"totalGte":5000000')
+    for (const r of [outpatientBreakdown, inpatientBreakdown]) {
+      expect(r?.required).toBe(false)
+      expect(r?.when).toBeNull()
+    }
   })
 
   it('claims.docs.outpatient: the invoice guidance names the insured person as buyer with the three fields', () => {

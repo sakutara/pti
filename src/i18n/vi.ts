@@ -329,7 +329,7 @@ export const vi = {
 
   // Hướng dẫn xuất hóa đơn (InvoiceGuide).
   'invoice.title': 'Xuất hóa đơn cho đúng',
-  'invoice.intro': 'Hóa đơn đứng tên người được bảo hiểm, ghi đúng ngày khám (nội trú: ngày ra viện) và có bảng kê chi tiết.',
+  'invoice.intro': 'Hóa đơn đứng tên người được bảo hiểm, ghi đúng ngày khám (nội trú: ngày ra viện) và ghi chi tiết từng khoản (hoặc kèm bảng kê nếu có).',
   'invoice.buyer': 'Tên người mua',
   'invoice.address': 'Địa chỉ cư trú',
   'invoice.idNumber': 'Số CCCD',

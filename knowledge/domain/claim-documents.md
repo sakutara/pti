@@ -25,14 +25,14 @@ Giấy yêu cầu bồi thường do app điền sẵn theo [mẫu](/domain/clai
 
 | loại | chứng từ |
 |---|---|
-| Ngoại trú | đơn thuốc hoặc sổ khám; kết quả cận lâm sàng nếu có; hóa đơn + bảng kê; vật lý trị liệu thêm chỉ định và phác đồ |
+| Ngoại trú | đơn thuốc hoặc sổ khám; kết quả cận lâm sàng nếu có; hóa đơn (+ bảng kê nếu có, không bắt buộc); vật lý trị liệu thêm chỉ định và phác đồ |
 | Kính mắt (chỉ nhân viên) | sổ khám/phiếu khám có chẩn đoán tại cơ sở y tế; đơn kính (còn hiệu lực 30 ngày); hóa đơn |
 | Răng | phiếu điều trị răng; X-quang khi chữa tủy, nhổ răng; hóa đơn |
-| Nội trú, thai sản | giấy ra viện; hóa đơn + bảng kê; giấy chứng nhận phẫu thuật nếu mổ; chuyển viện; chứng từ trước và sau nằm viện |
+| Nội trú, thai sản | giấy ra viện; hóa đơn (+ bảng kê nếu có, không bắt buộc); giấy chứng nhận phẫu thuật nếu mổ; chuyển viện; chứng từ trước và sau nằm viện |
 
 Tai nạn và tử vong không làm qua app.
 
 # Quy tắc chính
 
-Xem mục Chứng từ trong [quy tắc hợp đồng](/domain/policy-2026.md): bảng kê bệnh viện công 5.000.000 / 1.000.000 đ, mua thuốc
+Xem mục Chứng từ trong [quy tắc hợp đồng](/domain/policy-2026.md): bảng kê không bắt buộc (hóa đơn chi tiết thay được), mua thuốc
 trong 5 ngày, người mua trên hóa đơn là người được bảo hiểm.
