@@ -61,11 +61,11 @@ hồ sơ và người được BH; Q6 `scan-first-claims` đã archive). Hợp �
   - Done when: một transaction: sự kiện `deleted: 1`, claim về trạng thái trước với amount/reason khôi phục, op `claim.upsert` và `claimEvent.upsert`; lỗi `error.claimNotFound`, `error.undoUnavailable`
 - [ ] 2.2 `reopenClaim` và chặn xóa hồ sơ đã từng gửi
   - Scenarios: claim-tracking.reapply.reopen, claim-tracking.reapply.only-rejected, claim-tracking.reapply.no-delete, claim-tracking.reapply.offline, claim-tracking.reapply.resync
-  - Files: src/data/claims-repo.ts, tests/unit/claims-repo.test.ts
+  - Files: src/data/claims-repo.ts, src/data/files-repo.ts, tests/unit/claims-repo.test.ts
   - Test: npx vitest run tests/unit/claims-repo.test.ts
   - Depends: 1.4, 2.3
   - UI: —
-  - Done when: chỉ từ `rejected` → `draft`, `wizardStep` 2, giữ `rejectionReason`/`submittedAt`/`lastSubmittedFileIds`/`originalsSubmittedAt`, bundle bị bỏ theo 2.6 (`bundleFileIds` = [], file xóa mềm), sự kiện `draft` note `claim.reapply.noteEvent`; `deleteDraft` với `submittedAt` khác null trả `{ status: 'error.claimSent' }`
+  - Done when: chỉ từ `rejected` → `draft`, `wizardStep` 2, giữ `rejectionReason`/`submittedAt`/`lastSubmittedFileIds`/`originalsSubmittedAt`, tạo helper `discardBundle` (design.md Decision 5: xóa mềm file bundle, op `file.delete` mỗi file, `bundleFileIds` = [], cùng transaction) và gọi trong `reopenClaim`, sự kiện `draft` note `claim.reapply.noteEvent`; `deleteDraft` với `submittedAt` khác null trả `{ status: 'error.claimSent' }`
 - [ ] 2.3 `updateClaim` cho `need_info`; `supplementText` trong `ClaimPatch` và `StatusFields`
   - Scenarios: claim-submission.supplement.fields, claim-submission.supplement.offline, claim-submission.supplement.resync, claim-tracking.status.need-info-request
   - Files: src/data/claims-repo.ts, tests/unit/claims-repo.test.ts
@@ -93,7 +93,7 @@ hồ sơ và người được BH; Q6 `scan-first-claims` đã archive). Hợp �
   - Test: npx vitest run tests/unit/claims-repo.test.ts
   - Depends: 2.1, 2.5
   - UI: —
-  - Done when: helper `discardBundle` (xóa mềm file bundle, op `file.delete` mỗi file, `bundleFileIds` = []) chạy trong cùng transaction khi: `setStatus` sang `need_info`; `undoOutcome` về `need_info`; `reopenClaim`; trong `need_info`: `updateClaim` đổi trường thật (trừ `wizardStep`, `supplementText`), `attachDocuments`, `detachDocuments`. Chỉ đổi `supplementText` không xóa bundle
+  - Done when: dùng lại helper `discardBundle` đã tạo ở 2.2 (`reopenClaim` đã gọi), chạy trong cùng transaction khi: `setStatus` sang `need_info`; `undoOutcome` về `need_info`; trong `need_info`: `updateClaim` đổi trường thật (trừ `wizardStep`, `supplementText`), `attachDocuments`, `detachDocuments`. Chỉ đổi `supplementText` không xóa bundle
 
 ## 3. Trang chi tiết hồ sơ
 
