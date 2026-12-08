@@ -19,6 +19,20 @@ generated: { by: claude-opus-5-5, at: 2026-11-26T01:30:00Z }
 
 Thứ tự archive phải đúng như bảng: `add-claim-filing` sửa (MODIFIED) spec `app-shell` do change đầu tạo.
 
+# Đã làm thêm sau MVP
+
+| change | nội dung | archive |
+|---|---|---|
+| `scan-first-claims` | hồ sơ 3 bước Chụp → Đọc → Kiểm tra & gửi | 2026-12-08 |
+| `claim-status-reapply` | sửa kết quả ghi nhầm, bổ sung bằng văn bản, nộp lại hồ sơ bị từ chối | 2026-12-09 |
+
+## Nợ còn mở (claim-status-reapply)
+
+- Bổ sung chỉ văn bản chỉ dựng một tệp (giấy yêu cầu) nhưng nút dựng/lưu vẫn ghi "hai tệp PDF".
+- Một số lỗi không lường trước hiện thông báo sai nghĩa hoặc không hiện gì.
+- Test hoàn tác ("Sửa kết quả") còn vài khe nhỏ.
+- Chưa làm: nộp lại sau duyệt một phần (non-goal của change).
+
 # Giai đoạn 2
 
 | change | nội dung |

@@ -27,13 +27,14 @@ generated: { by: claude-opus-5-5, at: 2026-11-26T01:30:00Z }
 | flags | { multiDayTreatment?, surgery?, transfer?, publicFacility?, rootCanalOrExtraction? } | điều kiện cho checklist |
 | totalClaimed | number (VNĐ) | tổng `amount` đã xác nhận của hóa đơn trong claim |
 | approvedAmount | number \| null | |
-| rejectionReason | string \| null | |
+| rejectionReason | string \| null | ghi chú PTI cho kết quả hiện tại (lý do từ chối/duyệt một phần, hoặc nội dung yêu cầu bổ sung); về `null` khi gửi lại |
 | submittedAt | number \| null | |
 | bundleFileIds | string[] | tệp GYC và (các) tệp chứng từ, → files.id (kind 'bundle') |
 | wizardStep | 0..5 | bước đang dở của trình tạo hồ sơ |
 | sentVia | 'gmail' \| 'mailto' \| null | kênh đã dùng |
 | gmailThreadId | string \| null | thread của email đã gửi |
 | lastSubmittedFileIds | string[] | ảnh đã gửi lần gần nhất, cho hồ sơ bổ sung |
+| supplementText | string \| null | văn bản bổ sung/nộp lại, vào thân email; về `null` khi gửi (nội dung lưu ở note sự kiện `submitted`). Không index, bản ghi cũ đọc `?? null` |
 | updatedAt | number | index |
 | deleted | 0 \| 1 | |
 
@@ -42,6 +43,7 @@ Indexes: `id, personId, status, treatmentDate, updatedAt`
 # claimEvents
 
 `id, claimId, at (epoch ms), status, note, amount (number|null), updatedAt, deleted`
+Hoàn tác kết quả ("Sửa kết quả") xóa mềm sự kiện gần nhất và khôi phục `approvedAmount`/`rejectionReason` từ sự kiện trước.
 Indexes: `id, claimId, at, updatedAt`
 
 # settings: gmailSentUnsaved (chỉ trên máy này)
@@ -54,3 +56,4 @@ ghi trạng thái thành công.
 # Versions
 
 - v4 (add-claim-filing): bảng `claims`, `claimEvents` được tạo
+- claim-status-reapply (2026-12-09): thêm cột `supplementText`, không bump version (không index)

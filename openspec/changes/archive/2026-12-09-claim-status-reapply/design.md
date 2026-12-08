@@ -31,10 +31,18 @@
    `supplementText` (theo `changesClaim`), `attachDocuments`/`detachDocuments`. Chỉ đổi `supplementText` không xóa
    (thân email dựng lúc gửi). SendSteps chỉ hiện khi có bundle (`loadBundleFiles` hiện trả null khi ≠ 2 tệp — 2.5
    nới thành 1 hoặc 2). Hồ sơ `submitted` không dùng bundle nên hoàn tác `need_info → submitted` không cần khôi phục.
+   Bổ sung (task 2.7, `src/data/documents-repo.ts` `afterClaimedDocumentChanged`): trong `need_info`, thay đổi thật
+   trên chứng từ đã gắn hồ sơ cũng gọi `discardBundle` trong cùng transaction — sửa hóa đơn (`updateDocument`), xác
+   nhận số tiền (`confirmAmount`), kết quả OCR (`applyOcrResult`) và thêm trang (`addPages`). Không đổi giá trị
+   (`documentChanged` false) thì giữ tệp; trạng thái khác chỉ tính lại tổng tiền. Gộp/xóa chứng từ đã gắn bị từ chối
+   (`error.documentInClaim`) nên đi qua `detachDocuments`.
 6. **Bản gốc khi nộp lại** (TL Q2): giữ `originalsSubmittedAt` (giấy tờ gốc vẫn ở PTI); đổi `isOverdue`
    (`src/domain/working-days.ts:86`) đếm từ `max(submittedAt, originalsSubmittedAt)` cho hồ sơ cần bản gốc (vẫn không
    đếm khi chưa nộp bản gốc). Xóa ngày thì hồ sơ hiện "Chưa nộp bản gốc" sai và không bao giờ quá hạn; giữ nguyên thì
    bị tính quá hạn từ ngày nộp gốc cũ. Sửa này cũng đúng cho lần gửi bổ sung `need_info`.
+7. **"Sửa và nộp lại" không có hộp xác nhận** (chủ dự án quyết 2026-12-08, từ chối đề xuất thêm confirm). Bấm là
+   `reopenClaim` ngay. Mở lại không hoàn tác được (`UNDOABLE` không có `draft`), nhưng chưa gửi gì nên chỉ tốn công:
+   hồ sơ ở `draft` với `submittedAt` cũ, lý do từ chối vẫn hiện ở bước Kiểm tra. Chấp nhận.
 
 ## Module boundaries (TL chia task theo dòng này)
 | # | phần | files |

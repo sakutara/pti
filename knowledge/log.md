@@ -1,5 +1,9 @@
 # Log
 
+## 2026-12-09
+
+- archive: change claim-status-reapply (20/20 task, code ở 860e886) gộp vào openspec/specs (claim-submission +2 ~1, claim-tracking +3 ~2), chuyển sang openspec/changes/archive/2026-12-09-claim-status-reapply; design Decision 5 ghi thêm trigger ở documents-repo (task 2.7), Decision 7 không hộp xác nhận "Sửa và nộp lại" (chủ dự án 2026-12-08); cập nhật domain/claim, data/claims (supplementText), roadmap (nợ còn mở: nhãn "hai tệp PDF" khi bổ sung chỉ văn bản, thông báo lỗi bất ngờ, khe test hoàn tác)
+
 ## 2026-12-08
 
 - archive: change scan-first-claims (code ở 83e9ecf) đã gộp vào openspec/specs (account, claims, document-ocr, facilities: +3 requirement, ~4 sửa) và chuyển sang openspec/changes/archive/2026-12-08-scan-first-claims; giữ nguyên scenario claims.docs.breakdown-optional của 092497f; chưa commit

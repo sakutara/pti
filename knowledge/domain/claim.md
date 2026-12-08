@@ -24,6 +24,7 @@ các hóa đơn là số tiền yêu cầu. Chứng từ theo
 
 ```
 draft → ready → submitted → (need_info → submitted)* → approved | partially_approved | rejected → paid
+rejected → draft (Sửa và nộp lại) → ready → submitted
 ```
 
 | status | nghĩa | ai đổi |
@@ -37,6 +38,14 @@ draft → ready → submitted → (need_info → submitted)* → approved | part
 
 Mọi lần đổi trạng thái tạo một sự kiện trong [claimEvents](/data/claims.md) để xem lịch sử.
 Không có server, nên trạng thái sau `submitted` do người dùng tự cập nhật theo email phản hồi.
+
+- **Sửa kết quả**: kết quả ghi nhầm (need_info, approved, partially_approved, rejected, paid) được hoàn tác về trạng
+  thái trước; `submitted` và việc mở lại không hoàn tác được.
+- **Bổ sung** (`need_info`): thêm ảnh và/hoặc văn bản, sửa trường (trừ loại hồ sơ); gửi chỉ văn bản thì chỉ kèm giấy
+  yêu cầu. Tiêu đề "[Bổ sung] ".
+- **Nộp lại** (`rejected`): mở lại thành bản nháp đã từng gửi, sửa theo lý do, gửi lại đủ tệp, tiêu đề "[Nộp lại] ".
+  Không có hộp xác nhận khi mở lại (chủ dự án quyết 2026-12-08).
+- Thay đổi hồ sơ/chứng từ trong `need_info` bỏ tệp đã dựng, phải dựng lại trước khi gửi.
 
 # Kiểm tra trước khi nộp
 
