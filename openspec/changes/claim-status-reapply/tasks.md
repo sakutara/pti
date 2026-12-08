@@ -111,7 +111,7 @@ hồ sơ và người được BH; Q6 `scan-first-claims` đã archive). Hợp �
   - Depends: 2.1, 3.1
   - UI: ui.md W1, W1a, W1b, W1c, W1d
   - Done when: nút chỉ hiện khi `undoTarget` khác null; nhóm xác nhận `aria-label` "Sửa kết quả"; thứ tự focus theo ui.md (sau hoàn tác vào `#outcome-status`); bận thì khóa nút; lỗi `role=alert`; icon `undo` (đã có `src/icons/undo.svg`, không sửa)
-- [ ] 3.3 "Sửa và nộp lại" và ẩn xóa
+- [x] 3.3 "Sửa và nộp lại" và ẩn xóa
   - Scenarios: claim-tracking.reapply.reopen, claim-tracking.reapply.only-rejected, claim-tracking.reapply.no-delete
   - Files: src/pages/ClaimsPage.tsx, tests/unit/claims-page.test.tsx
   - Test: npx vitest run tests/unit/claims-page.test.tsx
