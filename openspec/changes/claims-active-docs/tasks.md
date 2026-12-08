@@ -87,7 +87,7 @@ Quy ước chung cho mọi task:
   - UI: —
   - Done when: đúng design Decision 9; `unsavedKey` chuyển sang `claims-repo.ts` (export), `send-claim.ts` import (tránh vòng import) và khóa đó bị xóa khi lưu trữ; chưa hoàn thành hoặc đã lưu trữ thì không ghi gì; sự kiện và mọi trường khác giữ nguyên
 
-- [ ] 4.2 `deleteCompletedClaim`
+- [x] 4.2 `deleteCompletedClaim`
   - Scenarios: claim-tracking.delete-completed.run, claim-tracking.delete-completed.archived, claim-tracking.delete-completed.not-completed, claim-tracking.delete-completed.scope, claim-tracking.delete-completed.offline, claim-tracking.delete-completed.resync
   - Files: src/data/claims-repo.ts, tests/unit/claims-archive.test.ts
   - Test: npx vitest run tests/unit/claims-archive.test.ts
