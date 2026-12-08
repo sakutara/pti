@@ -5,7 +5,7 @@ import { now } from '../db/db'
 import { buildMime, MimeError, type MimeAttachment } from '../lib/mime'
 import { GmailError, sendMessage, TokenExpiredError } from '../lib/gmail'
 import { accessToken, gmailSession, invalidateToken } from './gmail-session'
-import { getClaim, listClaimDocuments, setStatus, type ClaimResult } from './claims-repo'
+import { getClaim, listClaimDocuments, setStatus, type ClaimResult, type StatusFields } from './claims-repo'
 import { getStoredFile, storeClaimBundle } from './files-repo'
 import { applicableRequirements, missingRequired } from '../domain/requirements'
 import { buildClaimFormData, missingFields, type ClaimFormData, type FormFieldKey } from '../domain/claim-form'
@@ -71,15 +71,33 @@ async function rememberUnsavedGmailSend(db: AppDB, claimId: string, threadId: st
   await db.settings.put({ key: unsavedKey(claimId), value, updatedAt: value.at })
 }
 
+/**
+ * What a submission clears from the claim (the supplement text, the rejection reason and the approved amount) and the
+ * event note it records: the trimmed supplement text, or '' when there is none.
+ */
+function submissionReset(claim: Pick<Claim, 'supplementText'> | null | undefined): { fields: StatusFields; note: string } {
+  return {
+    fields: { supplementText: null, rejectionReason: null, approvedAmount: null },
+    note: (claim?.supplementText ?? '').trim(),
+  }
+}
+
 /** Writes the submitted status after Gmail accepted the mail. A thrown write counts as a failed one. */
 async function saveSubmitted(db: AppDB, claimId: string, threadId: string): Promise<boolean> {
   try {
+    const reset = submissionReset(await getClaim(db, claimId))
     const saved = await setStatus(
       db,
       claimId,
       'submitted',
-      { submittedAt: now(), sentVia: 'gmail', gmailThreadId: threadId, lastSubmittedFileIds: await submittedFileIds(db, claimId) },
-      { note: '' },
+      {
+        ...reset.fields,
+        submittedAt: now(),
+        sentVia: 'gmail',
+        gmailThreadId: threadId,
+        lastSubmittedFileIds: await submittedFileIds(db, claimId),
+      },
+      { note: reset.note },
     )
     return saved.ok
   } catch {
@@ -270,7 +288,14 @@ export async function loadBundleFiles(db: AppDB, claim: Pick<Claim, 'bundleFileI
 /** Records that the user sent the mail themselves (mailto). Only this call marks a mailto claim submitted. */
 export async function markSentByMailto(db: AppDB, claimId: string): Promise<ClaimResult> {
   const fileIds = await submittedFileIds(db, claimId)
-  return setStatus(db, claimId, 'submitted', { submittedAt: now(), sentVia: 'mailto', lastSubmittedFileIds: fileIds }, { note: '' })
+  const reset = submissionReset(await getClaim(db, claimId))
+  return setStatus(
+    db,
+    claimId,
+    'submitted',
+    { ...reset.fields, submittedAt: now(), sentVia: 'mailto', lastSubmittedFileIds: fileIds },
+    { note: reset.note },
+  )
 }
 
 export type BuildError =
