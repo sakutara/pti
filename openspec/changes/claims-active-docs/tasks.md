@@ -147,7 +147,7 @@ Quy ước chung cho mọi task:
   - UI: W2
   - Done when: `approved` không có ô nhập, hiện "… (bằng tổng yêu cầu)"; `partially_approved` không đổi
 
-- [ ] 6.3 Chi tiết: không bôi chọn và chế độ đã lưu trữ
+- [x] 6.3 Chi tiết: không bôi chọn và chế độ đã lưu trữ
   - Scenarios: claims.status-text.detail, claims.status-text.reason-selectable, claim-tracking.archive.detail, claim-tracking.archive.read-only
   - Files: src/pages/ClaimsPage.tsx, src/ui/Timeline.tsx, src/ui/OutcomeUndo.tsx, tests/unit/claims-page.test.tsx, tests/unit/timeline.test.tsx
   - Test: npx vitest run tests/unit/claims-page.test.tsx tests/unit/timeline.test.tsx && npx playwright test tests/e2e/claims.spec.ts --trace off
