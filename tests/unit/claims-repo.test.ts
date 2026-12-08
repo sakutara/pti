@@ -401,6 +401,26 @@ describe('document-library: photos and PDFs added to a claim', () => {
     expect(await db.files.count()).toBe(0)
   })
 
+  it('document-library.add.locked: a claim submitted while the photo is prepared is refused inside the transaction and nothing is stored', async () => {
+    const db = freshDb()
+    await seedPersons(db)
+    const claim = await newDraft(db)
+    await db.claims.put({ ...claim, bundleFileIds: ['built-1'], totalClaimed: 555 })
+    const before = await db.claims.get(claim.id)
+
+    const submitMidPrepare: DocumentDeps = {
+      downscale: async (file: Blob) => {
+        await db.claims.update(claim.id, { status: 'submitted' })
+        return { blob: file, width: 2000, height: 1500 }
+      },
+    }
+    const result = await addClaimFiles(db, claim.id, [photo('a.jpg', 'late')], { category: 'other' }, submitMidPrepare)
+    expect(result).toEqual({ ok: false, errors: { status: 'error.claimLocked' } })
+    expect(await db.documents.count()).toBe(0)
+    expect(await db.files.count()).toBe(0)
+    expect(await db.claims.get(claim.id)).toEqual({ ...before, status: 'submitted' })
+  })
+
   it('document-library.add.offline: a photo added offline is stored and its ops are queued in the same transaction', async () => {
     const db = freshDb()
     await seedPersons(db)
@@ -444,7 +464,7 @@ describe('document-library: photos and PDFs added to a claim', () => {
     expect(await db.outbox.count()).toBe(0)
   })
 
-  it('document-library.add.capture: a photo added to a need_info claim clears its built files and recomputes the total', async () => {
+  it('document-library.add.need-info: a photo added to a need_info claim clears its built files and recomputes the total', async () => {
     const db = freshDb()
     await seedPersons(db)
     const claim = await claimInStatus(db, 'need_info')
