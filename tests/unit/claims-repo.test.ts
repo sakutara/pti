@@ -964,6 +964,137 @@ describe('claim-tracking.reapply: reopening a rejected claim for a new submissio
   })
 })
 
+/** A submitted claim (two invoices, total 750000) whose two supplementary files were built before. */
+async function submittedWithBuiltBundle(db: AppDB): Promise<Claim> {
+  const claim = await submittedClaimWithTotal(db)
+  await db.files.put(bundleFile('bundle-1', claim.id))
+  await db.files.put(bundleFile('bundle-2', claim.id))
+  await db.claims.put({ ...claim, bundleFileIds: ['bundle-1', 'bundle-2'] })
+  await db.outbox.clear()
+  return (await getClaim(db, claim.id)) as Claim
+}
+
+/** A need_info claim (recorded after the submission) with its supplementary files built again. */
+async function needInfoWithBuiltBundle(db: AppDB): Promise<Claim> {
+  const claim = await submittedClaimWithTotal(db)
+  await setStatus(db, claim.id, 'need_info', { rejectionReason: 'Bổ sung giấy ra viện' }, { note: 'Bổ sung giấy ra viện' })
+  await db.files.put(bundleFile('bundle-1', claim.id))
+  await db.files.put(bundleFile('bundle-2', claim.id))
+  await db.claims.put({ ...((await getClaim(db, claim.id)) as Claim), bundleFileIds: ['bundle-1', 'bundle-2'] })
+  await db.outbox.clear()
+  return (await getClaim(db, claim.id)) as Claim
+}
+
+/** The claim.upsert ops of the outbox, oldest first. */
+async function claimUpsertOps(db: AppDB) {
+  return (await db.outbox.orderBy('createdAt').toArray()).filter((op) => op.type === 'claim.upsert')
+}
+
+describe('claim-submission.supplement: built files are never stale', () => {
+  it('claim-submission.supplement.rebuild-first: recording need_info clears the built files, soft-deletes them and queues one file.delete each', async () => {
+    const db = freshDb()
+    await seedPersons(db)
+    const claim = await submittedWithBuiltBundle(db)
+
+    const result = await setStatus(db, claim.id, 'need_info', { rejectionReason: 'Bổ sung giấy ra viện' })
+    expect(result.ok).toBe(true)
+    expect(await getClaim(db, claim.id)).toMatchObject({ status: 'need_info', bundleFileIds: [] })
+    expect((await db.files.get('bundle-1'))?.deleted).toBe(1)
+    expect((await db.files.get('bundle-2'))?.deleted).toBe(1)
+    expect((await outboxTypes(db)).filter((type) => type === 'file.delete')).toHaveLength(2)
+  })
+
+  it('claim-submission.supplement.stale-after-edit: changing the diagnosis of a need_info claim clears its built files in one claim.upsert', async () => {
+    const db = freshDb()
+    await seedPersons(db)
+    const claim = await needInfoWithBuiltBundle(db)
+
+    const result = await updateClaim(db, claim.id, { diagnosis: 'J02.9' })
+    expect(result.ok).toBe(true)
+    expect(await getClaim(db, claim.id)).toMatchObject({ diagnosis: 'J02.9', bundleFileIds: [] })
+    expect((await db.files.get('bundle-1'))?.deleted).toBe(1)
+    expect(await claimUpsertOps(db)).toEqual([
+      expect.objectContaining({ payload: expect.objectContaining({ bundleFileIds: [], diagnosis: 'J02.9' }) }),
+    ])
+  })
+
+  it('claim-submission.supplement.stale-after-edit: repeating the stored values of a need_info claim keeps its built files', async () => {
+    const db = freshDb()
+    await seedPersons(db)
+    const claim = await needInfoWithBuiltBundle(db)
+
+    const result = await updateClaim(db, claim.id, { diagnosis: claim.diagnosis, reason: claim.reason })
+    expect(result.ok).toBe(true)
+    expect(await getClaim(db, claim.id)).toMatchObject({ bundleFileIds: ['bundle-1', 'bundle-2'] })
+    expect((await db.files.get('bundle-1'))?.deleted).toBe(0)
+  })
+
+  it('claim-submission.supplement.stale-after-edit: attaching a photo to a need_info claim clears its built files', async () => {
+    const db = freshDb()
+    await seedPersons(db)
+    const claim = await needInfoWithBuiltBundle(db)
+    await db.documents.put(invoice('photo-new', { category: 'prescription', amount: null, amountConfirmed: false }))
+
+    const result = await attachDocuments(db, claim.id, ['photo-new'])
+    expect(result.ok).toBe(true)
+    expect(await getClaim(db, claim.id)).toMatchObject({ bundleFileIds: [] })
+    expect((await db.files.get('bundle-1'))?.deleted).toBe(1)
+    expect(await claimUpsertOps(db)).toHaveLength(1)
+    expect(await claimUpsertOps(db)).toEqual([expect.objectContaining({ payload: expect.objectContaining({ bundleFileIds: [] }) })])
+  })
+
+  it('claim-submission.supplement.stale-after-edit: detaching a document from a need_info claim clears its built files', async () => {
+    const db = freshDb()
+    await seedPersons(db)
+    const claim = await needInfoWithBuiltBundle(db)
+
+    const result = await detachDocuments(db, claim.id, ['inv-a'])
+    expect(result.ok).toBe(true)
+    expect(await getClaim(db, claim.id)).toMatchObject({ bundleFileIds: [] })
+    expect((await db.files.get('bundle-2'))?.deleted).toBe(1)
+  })
+
+  it('claim-submission.supplement.text-keeps-files: editing only the supplement text keeps the built files', async () => {
+    const db = freshDb()
+    await seedPersons(db)
+    const claim = await needInfoWithBuiltBundle(db)
+
+    const result = await updateClaim(db, claim.id, { supplementText: 'Mã chẩn đoán đúng là J02.9' })
+    expect(result.ok).toBe(true)
+    expect(await getClaim(db, claim.id)).toMatchObject({
+      supplementText: 'Mã chẩn đoán đúng là J02.9',
+      bundleFileIds: ['bundle-1', 'bundle-2'],
+    })
+    expect((await db.files.get('bundle-1'))?.deleted).toBe(0)
+    expect(await outboxTypes(db)).toEqual(['claim.upsert'])
+  })
+
+  it('claim-submission.supplement.text-keeps-files: a step move with the text keeps the built files', async () => {
+    const db = freshDb()
+    await seedPersons(db)
+    const claim = await needInfoWithBuiltBundle(db)
+
+    const result = await updateClaim(db, claim.id, { wizardStep: 3, supplementText: 'Bổ sung thêm' })
+    expect(result.ok).toBe(true)
+    expect(await getClaim(db, claim.id)).toMatchObject({ wizardStep: 3, bundleFileIds: ['bundle-1', 'bundle-2'] })
+  })
+
+  it('claim-submission.supplement.undo-clears: undoing a rejection of a need_info claim with built files restores need_info with bundleFileIds empty', async () => {
+    const db = freshDb()
+    await seedPersons(db)
+    const claim = await needInfoWithBuiltBundle(db)
+    await setStatus(db, claim.id, 'rejected', { rejectionReason: 'Từ chối' }, { note: 'Từ chối' })
+    await db.outbox.clear()
+
+    const undone = await undoOutcome(db, claim.id)
+    expect(undone.ok).toBe(true)
+    expect(await getClaim(db, claim.id)).toMatchObject({ status: 'need_info', bundleFileIds: [] })
+    expect((await db.files.get('bundle-1'))?.deleted).toBe(1)
+    expect((await db.files.get('bundle-2'))?.deleted).toBe(1)
+    expect((await outboxTypes(db)).filter((type) => type === 'file.delete')).toHaveLength(2)
+  })
+})
+
 describe('claim-tracking.correct: undoing the latest recorded outcome', () => {
   it('claim-tracking.correct.rejected-to-approved: after undoing a mistaken rejection the claim can be approved, with no rejected entry left', async () => {
     const db = freshDb()

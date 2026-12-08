@@ -10,7 +10,7 @@ import {
 } from '../domain/claim-types'
 import type { DocumentRecord } from '../domain/document-types'
 import { canTransition, undoTarget, validateOutcome } from '../domain/claim-status'
-import { recomputeClaimTotal } from './claim-totals'
+import { claimTotal, recomputeClaimTotal } from './claim-totals'
 import { discardBundle } from './files-repo'
 import { t } from '../i18n'
 
@@ -101,6 +101,35 @@ function isIsoDate(value: unknown): value is string {
 
 const definedOnly = <T extends object>(value: T): Partial<T> =>
   Object.fromEntries(Object.entries(value).filter(([, v]) => v !== undefined)) as Partial<T>
+
+/**
+ * True when the patch changes a real field of the claim (a value that differs). The wizard step and the supplement
+ * text do not count: they never change the files built for the claim (design Decision 5).
+ */
+function changesBuiltFields(claim: Claim, changes: ClaimPatch): boolean {
+  return (Object.keys(changes) as (keyof ClaimPatch)[]).some(
+    (key) =>
+      key !== 'wizardStep' &&
+      key !== 'supplementText' &&
+      JSON.stringify(claim[key]) !== JSON.stringify(changes[key]),
+  )
+}
+
+/**
+ * After a claim's documents changed, inside the same transaction: a need_info claim clears its built files and writes
+ * the claim once (bundleFileIds []); any other claim only gets its total recomputed.
+ */
+async function afterDocumentsChanged(db: AppDB, claim: Claim, changed: boolean, t: number): Promise<void> {
+  if (!changed || claim.status !== SUPPLEMENT_EDITABLE) {
+    await recomputeClaimTotal(db, claim.id)
+    return
+  }
+  const cleared = await discardBundle(db, claim, t)
+  const totalClaimed = claimTotal(await db.documents.where('claimId').equals(claim.id).toArray())
+  const next: Claim = { ...cleared, totalClaimed }
+  await db.claims.put(next)
+  await enqueue(db, { type: 'claim.upsert', entity: 'claim', entityId: claim.id, payload: next })
+}
 
 async function liveClaim(db: AppDB, id: string): Promise<Claim | undefined> {
   const claim = await db.claims.get(id)
@@ -193,7 +222,7 @@ export async function updateClaim(db: AppDB, id: string, patch: ClaimPatch): Pro
   const errors = validatePatch(patch)
   if (Object.keys(errors).length > 0) return { ok: false, errors }
 
-  return db.transaction('rw', db.claims, db.persons, db.outbox, async (): Promise<ClaimResult> => {
+  return db.transaction('rw', db.claims, db.persons, db.files, db.outbox, async (): Promise<ClaimResult> => {
     const claim = await liveClaim(db, id)
     if (!claim) return { ok: false, errors: notFound }
 
@@ -209,7 +238,11 @@ export async function updateClaim(db: AppDB, id: string, patch: ClaimPatch): Pro
     const person = await db.persons.get(claim.personId)
     if (opticalNeedsEmployee(type, person?.memberType)) return { ok: false, errors: { type: 'error.opticalEmployeeOnly' } }
 
-    const next: Claim = { ...claim, ...changes, updatedAt: now() }
+    const t = now()
+    let next: Claim = { ...claim, ...changes, updatedAt: t }
+    if (claim.status === SUPPLEMENT_EDITABLE && changesBuiltFields(claim, changes)) {
+      next = await discardBundle(db, next, t)
+    }
     await db.claims.put(next)
     await enqueue(db, { type: 'claim.upsert', entity: 'claim', entityId: id, payload: next })
     return { ok: true, claim: next }
@@ -247,7 +280,7 @@ export async function pickableDocuments(db: AppDB, claimId: string): Promise<Doc
  * nothing is attached. Recomputes the total in the same transaction.
  */
 export async function attachDocuments(db: AppDB, claimId: string, documentIds: ReadonlyArray<string>): Promise<ClaimResult> {
-  return db.transaction('rw', db.claims, db.documents, db.outbox, async (): Promise<ClaimResult> => {
+  return db.transaction('rw', db.claims, db.documents, db.files, db.outbox, async (): Promise<ClaimResult> => {
     const claim = await liveClaim(db, claimId)
     if (!claim) return { ok: false, errors: notFound }
     if (!DOCUMENTS_EDITABLE.includes(claim.status)) return { ok: false, errors: locked }
@@ -264,20 +297,20 @@ export async function attachDocuments(db: AppDB, claimId: string, documentIds: R
     }
 
     const t = now()
-    for (const doc of docs) {
-      if (doc.claimId === claimId) continue
+    const moved = docs.filter((doc) => doc.claimId !== claimId)
+    for (const doc of moved) {
       const next: DocumentRecord = { ...doc, claimId, updatedAt: t }
       await db.documents.put(next)
       await enqueue(db, { type: 'document.upsert', entity: 'document', entityId: doc.id, payload: next })
     }
-    await recomputeClaimTotal(db, claimId)
+    await afterDocumentsChanged(db, claim, moved.length > 0, t)
     return { ok: true, claim: (await liveClaim(db, claimId)) ?? claim }
   })
 }
 
 /** Returns documents of the claim to the library. Their fields and files stay as they are. */
 export async function detachDocuments(db: AppDB, claimId: string, documentIds: ReadonlyArray<string>): Promise<ClaimResult> {
-  return db.transaction('rw', db.claims, db.documents, db.outbox, async (): Promise<ClaimResult> => {
+  return db.transaction('rw', db.claims, db.documents, db.files, db.outbox, async (): Promise<ClaimResult> => {
     const claim = await liveClaim(db, claimId)
     if (!claim) return { ok: false, errors: notFound }
     if (!DOCUMENTS_EDITABLE.includes(claim.status)) return { ok: false, errors: locked }
@@ -297,7 +330,7 @@ export async function detachDocuments(db: AppDB, claimId: string, documentIds: R
       await db.documents.put(next)
       await enqueue(db, { type: 'document.upsert', entity: 'document', entityId: doc.id, payload: next })
     }
-    await recomputeClaimTotal(db, claimId)
+    await afterDocumentsChanged(db, claim, docs.length > 0, t)
     return { ok: true, claim: (await liveClaim(db, claimId)) ?? claim }
   })
 }
@@ -338,7 +371,7 @@ export async function setStatus(
   fields: StatusFields = {},
   event: EventInput = {},
 ): Promise<ClaimResult> {
-  return db.transaction('rw', db.claims, db.claimEvents, db.outbox, async (): Promise<ClaimResult> => {
+  return db.transaction('rw', db.claims, db.claimEvents, db.files, db.outbox, async (): Promise<ClaimResult> => {
     const claim = await liveClaim(db, claimId)
     if (!claim) return { ok: false, errors: notFound }
     if (!canTransition(claim.status, status)) return { ok: false, errors: { status: 'error.statusTransitionInvalid' } }
@@ -349,7 +382,9 @@ export async function setStatus(
     if (outcome) return { ok: false, errors: { [outcome.field]: outcome.code } }
 
     const t = now()
-    const next: Claim = { ...claim, ...definedOnly(fields), status, updatedAt: t }
+    let next: Claim = { ...claim, ...definedOnly(fields), status, updatedAt: t }
+    // A claim recorded as need_info asks for new files: the files built before are stale (design Decision 5).
+    if (status === SUPPLEMENT_EDITABLE) next = await discardBundle(db, next, t)
     await db.claims.put(next)
     await enqueue(db, { type: 'claim.upsert', entity: 'claim', entityId: claimId, payload: next })
 
@@ -410,7 +445,7 @@ export async function reopenClaim(db: AppDB, claimId: string): Promise<ClaimResu
  * soft-deleted. Claim and event are written, and their ops queued, in one transaction.
  */
 export async function undoOutcome(db: AppDB, claimId: string): Promise<ClaimResult> {
-  return db.transaction('rw', db.claims, db.claimEvents, db.outbox, async (): Promise<ClaimResult> => {
+  return db.transaction('rw', db.claims, db.claimEvents, db.files, db.outbox, async (): Promise<ClaimResult> => {
     const claim = await liveClaim(db, claimId)
     if (!claim) return { ok: false, errors: notFound }
 
@@ -422,13 +457,15 @@ export async function undoOutcome(db: AppDB, claimId: string): Promise<ClaimResu
     if (!target || !mistaken) return { ok: false, errors: { status: 'error.undoUnavailable' } }
 
     const t = now()
-    const next: Claim = {
+    let next: Claim = {
       ...claim,
       status: target.previous,
       approvedAmount: target.approvedAmount,
       rejectionReason: target.rejectionReason,
       updatedAt: t,
     }
+    // Back to need_info: the files built for the rejected outcome are stale (design Decision 5).
+    if (target.previous === SUPPLEMENT_EDITABLE) next = await discardBundle(db, next, t)
     await db.claims.put(next)
     await enqueue(db, { type: 'claim.upsert', entity: 'claim', entityId: claimId, payload: next })
 
