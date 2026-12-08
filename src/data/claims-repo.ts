@@ -17,11 +17,13 @@ import { t } from '../i18n'
 export type ClaimResult = { ok: true; claim: Claim } | { ok: false; errors: Record<string, string> }
 export type RepoResult = { ok: true } | { ok: false; errors: Record<string, string> }
 
-/** Status groups of the claim list (claims.list.filter). */
+/** Status groups of the claim list (claims.list.filter, claims.list.default-active, app-shell.home.summary). */
 export const STATUS_GROUPS = {
+  active: ['draft', 'ready', 'submitted', 'need_info', 'approved', 'partially_approved'],
   drafting: ['draft', 'ready'],
-  inProgress: ['submitted', 'need_info'],
-  done: ['approved', 'partially_approved', 'rejected', 'paid'],
+  inProgress: ['submitted', 'need_info', 'approved', 'partially_approved'],
+  rejected: ['rejected'],
+  done: ['paid'],
 } as const satisfies Record<string, readonly ClaimStatus[]>
 export type StatusGroup = keyof typeof STATUS_GROUPS
 
@@ -82,6 +84,7 @@ export interface ClaimFilter {
 
 const notFound = { id: 'error.claimNotFound' }
 const locked = { status: 'error.claimLocked' }
+const archivedError = { status: 'error.claimArchived' }
 
 /** Statuses in which the claim's own fields may change (draft and ready; a ready claim goes back to draft). */
 const FIELDS_EDITABLE: readonly ClaimStatus[] = ['draft', 'ready']
@@ -381,15 +384,18 @@ export async function setStatus(
   return db.transaction('rw', db.claims, db.claimEvents, db.files, db.outbox, async (): Promise<ClaimResult> => {
     const claim = await liveClaim(db, claimId)
     if (!claim) return { ok: false, errors: notFound }
+    if (claim.archivedAt !== null) return { ok: false, errors: archivedError }
     if (!canTransition(claim.status, status)) return { ok: false, errors: { status: 'error.statusTransitionInvalid' } }
 
-    const amount = fields.approvedAmount !== undefined ? fields.approvedAmount : claim.approvedAmount
+    // Approved without an amount is approved for the whole claim total (claim-tracking.status.approved-auto).
+    const given = fields.approvedAmount !== undefined ? fields.approvedAmount : claim.approvedAmount
+    const amount = status === 'approved' && given === null ? claim.totalClaimed : given
     const reason = fields.rejectionReason !== undefined ? fields.rejectionReason : claim.rejectionReason
     const outcome = validateOutcome(status, amount, claim.totalClaimed, reason)
     if (outcome) return { ok: false, errors: { [outcome.field]: outcome.code } }
 
     const t = now()
-    let next: Claim = { ...claim, ...definedOnly(fields), status, updatedAt: t }
+    let next: Claim = { ...claim, ...definedOnly(fields), approvedAmount: amount, status, updatedAt: t }
     // A claim recorded as need_info asks for new files: the files built before are stale (design Decision 5).
     if (status === SUPPLEMENT_EDITABLE) next = await discardBundle(db, next, t)
     await db.claims.put(next)
@@ -401,7 +407,7 @@ export async function setStatus(
       at: event.at ?? t,
       status,
       note: event.note ?? '',
-      amount: event.amount ?? null,
+      amount: event.amount ?? (status === 'approved' ? amount : null),
       updatedAt: t,
       deleted: 0,
     }
@@ -420,6 +426,7 @@ export async function reopenClaim(db: AppDB, claimId: string): Promise<ClaimResu
   return db.transaction('rw', db.claims, db.claimEvents, db.files, db.outbox, async (): Promise<ClaimResult> => {
     const claim = await liveClaim(db, claimId)
     if (!claim) return { ok: false, errors: notFound }
+    if (claim.archivedAt !== null) return { ok: false, errors: archivedError }
     if (claim.status !== 'rejected') {
       return { ok: false, errors: { status: 'error.statusTransitionInvalid' } }
     }
@@ -455,6 +462,7 @@ export async function undoOutcome(db: AppDB, claimId: string): Promise<ClaimResu
   return db.transaction('rw', db.claims, db.claimEvents, db.files, db.outbox, async (): Promise<ClaimResult> => {
     const claim = await liveClaim(db, claimId)
     if (!claim) return { ok: false, errors: notFound }
+    if (claim.archivedAt !== null) return { ok: false, errors: archivedError }
 
     const events = (await db.claimEvents.where('claimId').equals(claimId).toArray()).sort(
       (a, b) => a.at - b.at || a.updatedAt - b.updatedAt,
