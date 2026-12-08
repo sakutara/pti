@@ -79,7 +79,7 @@ Quy ước chung cho mọi task:
 
 ## 4. Lưu trữ và xóa hồ sơ đã hoàn thành
 
-- [ ] 4.1 `archiveClaim` và `claimStorage`
+- [x] 4.1 `archiveClaim` và `claimStorage`
   - Scenarios: claim-tracking.archive.run, claim-tracking.archive.not-completed, claim-tracking.archive.twice, claim-tracking.archive.scope, claim-tracking.archive.read-only, claim-tracking.archive.old-backup, claim-tracking.archive.offline, claim-tracking.archive.resync
   - Files: src/data/claims-repo.ts, src/data/send-claim.ts, tests/unit/claims-archive.test.ts
   - Test: npx vitest run tests/unit/claims-archive.test.ts tests/unit/send-claim.test.ts
