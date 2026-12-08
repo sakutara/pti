@@ -3,13 +3,14 @@ import { newId, now } from '../db/db'
 import { enqueue } from '../sync/outbox'
 import {
   CLAIM_TYPES,
+  type ArchivedDocument,
   type Claim,
   type ClaimEvent,
   type ClaimStatus,
   type ClaimType,
 } from '../domain/claim-types'
 import type { DocCategory, DocumentRecord } from '../domain/document-types'
-import { canTransition, undoTarget, validateOutcome } from '../domain/claim-status'
+import { canTransition, isCompleted, undoTarget, validateOutcome } from '../domain/claim-status'
 import { claimTotal, recomputeClaimTotal } from './claim-totals'
 import { discardBundle, purgeFiles } from './files-repo'
 import {
@@ -91,6 +92,10 @@ export interface ClaimFilter {
 const notFound = { id: 'error.claimNotFound' }
 const locked = { status: 'error.claimLocked' }
 const archivedError = { status: 'error.claimArchived' }
+const notCompletedError = { status: 'error.claimNotCompleted' }
+
+/** Device-only settings key of a claim's unsaved Gmail send (kept out of the outbox; read by send-claim.ts). */
+export const unsavedKey = (claimId: string) => `gmailSentUnsaved:${claimId}`
 
 /** Statuses in which the claim's own fields may change (draft and ready; a ready claim goes back to draft). */
 const FIELDS_EDITABLE: readonly ClaimStatus[] = ['draft', 'ready']
@@ -429,6 +434,79 @@ export async function deleteDraft(db: AppDB, claimId: string): Promise<RepoResul
     await enqueue(db, { type: 'claim.delete', entity: 'claim', entityId: claimId, payload: { id: claimId } })
     return { ok: true }
   })
+}
+
+/**
+ * Bytes and count a claim's live documents and built files hold (for the archive and delete confirmations).
+ * Files are counted once each; tombstones count nothing.
+ */
+export async function claimStorage(db: AppDB, claimId: string): Promise<{ documents: number; bytes: number }> {
+  const docs = await listClaimDocuments(db, claimId)
+  const claim = await db.claims.get(claimId)
+  const ids = new Set<string>([
+    ...docs.flatMap((d) => d.fileIds),
+    ...(claim?.bundleFileIds ?? []),
+    ...(claim?.lastSubmittedFileIds ?? []),
+  ])
+  let bytes = 0
+  for (const id of ids) {
+    const file = await db.files.get(id)
+    if (file && file.deleted === 0) bytes += file.bytes
+  }
+  return { documents: docs.length, bytes }
+}
+
+/**
+ * Archives a completed claim (paid or rejected; design Decision 9). One transaction: the live documents are snapshotted
+ * into archivedDocuments, soft-deleted and their files purged; the built and last-submitted files are purged and the
+ * lists cleared; the device-only unsaved Gmail marker is removed. Every other field and every event stays.
+ * Nothing is reversible. A claim that is not completed, or already archived, writes nothing.
+ */
+export async function archiveClaim(db: AppDB, claimId: string): Promise<ClaimResult> {
+  return db.transaction(
+    'rw',
+    db.claims,
+    db.documents,
+    db.files,
+    db.settings,
+    db.outbox,
+    async (): Promise<ClaimResult> => {
+      const claim = await liveClaim(db, claimId)
+      if (!claim) return { ok: false, errors: notFound }
+      if (!isCompleted(claim)) return { ok: false, errors: notCompletedError }
+      if (claim.archivedAt !== null) return { ok: false, errors: archivedError }
+
+      const t = now()
+      const docs = await listClaimDocuments(db, claimId)
+      const archivedDocuments: ArchivedDocument[] = docs.map((d) => ({
+        category: d.category,
+        docDate: d.docDate,
+        amount: d.amount,
+        amountConfirmed: d.amountConfirmed,
+      }))
+      const next: Claim = {
+        ...claim,
+        bundleFileIds: [],
+        lastSubmittedFileIds: [],
+        archivedAt: t,
+        archivedDocuments,
+        updatedAt: t,
+      }
+      await db.claims.put(next)
+      await enqueue(db, { type: 'claim.upsert', entity: 'claim', entityId: claimId, payload: next })
+
+      for (const doc of docs) {
+        await purgeFiles(db, doc.fileIds, t)
+        const removed: DocumentRecord = { ...doc, deleted: 1, updatedAt: t }
+        await db.documents.put(removed)
+        await enqueue(db, { type: 'document.delete', entity: 'document', entityId: doc.id, payload: { id: doc.id } })
+      }
+      await purgeFiles(db, claim.bundleFileIds, t)
+      await purgeFiles(db, claim.lastSubmittedFileIds, t)
+      await db.settings.delete(unsavedKey(claimId))
+      return { ok: true, claim: next }
+    },
+  )
 }
 
 /**
