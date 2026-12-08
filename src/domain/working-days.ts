@@ -79,17 +79,18 @@ export function awaitingOriginals(claim: Pick<Claim, 'type' | 'originalsSubmitte
 }
 
 /**
- * Overdue reply. Only a submitted claim can be overdue. The count starts at the latest submission, or at the day
- * the originals were handed in for claims that need them (no count until then). Overdue when the working days
- * passed are more than the reply limit for the claim total.
+ * Overdue reply. Only a submitted claim can be overdue. The count starts at the latest submission, or for claims
+ * that need originals at the later of the latest submission and the day the originals were handed in (no count
+ * until they are handed in). Overdue when the working days passed are more than the reply limit for the claim total.
  */
 export function isOverdue(claim: Claim, today: string, windows: readonly ReplyWindow[]): boolean {
   if (claim.status !== 'submitted' || claim.submittedAt === null) return false
+  let start = claim.submittedAt
   if (requiresOriginals(claim.type)) {
     if (claim.originalsSubmittedAt === null) return false
-    return workingDaysBetween(localIso(claim.originalsSubmittedAt), today) > replyLimit(claim.totalClaimed, windows)
+    start = Math.max(claim.submittedAt, claim.originalsSubmittedAt)
   }
-  return workingDaysBetween(localIso(claim.submittedAt), today) > replyLimit(claim.totalClaimed, windows)
+  return workingDaysBetween(localIso(start), today) > replyLimit(claim.totalClaimed, windows)
 }
 
 function localIso(epochMs: number): string {

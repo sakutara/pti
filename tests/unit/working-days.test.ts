@@ -122,6 +122,17 @@ describe('claim-tracking.overdue: overdue marking', () => {
     expect(isOverdue(inpatient, '2026-12-02', WINDOWS)).toBe(true)
   })
 
+  it('claim-tracking.overdue.resubmitted-originals: originals handed in before a resubmission count from the resubmission', () => {
+    const resent = claimOf({
+      type: 'inpatient',
+      totalClaimed: 750000,
+      originalsSubmittedAt: at('2026-10-01'),
+      submittedAt: at('2026-11-02'),
+    })
+    expect(isOverdue(resent, '2026-11-11', WINDOWS)).toBe(false)
+    expect(isOverdue(resent, '2026-11-12', WINDOWS)).toBe(true)
+  })
+
   it('claim-tracking.overdue.originals-pending: email-only claim types never wait for originals', () => {
     expect(requiresOriginals('outpatient')).toBe(false)
     expect(requiresOriginals('dental')).toBe(false)
