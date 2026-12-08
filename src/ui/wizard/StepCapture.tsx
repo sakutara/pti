@@ -1,6 +1,5 @@
 import { useRef, useState } from 'preact/hooks'
-import { attachDocuments, createDraft } from '../../data/claims-repo'
-import { addFiles } from '../../data/documents-repo'
+import { addClaimFiles, createDraft } from '../../data/claims-repo'
 import { startOcrQueue } from '../../data/ocr-queue'
 import { db } from '../../db/db'
 import type { Claim } from '../../domain/claim-types'
@@ -68,18 +67,20 @@ export function StepCapture({
         claimId = created.claim.id
       }
 
-      const result = await addFiles(db, files, { personId, category: 'other', read: true })
-      const notes = [
-        ...(result.added.length > 0 ? [t('documents.add.done', { count: result.added.length })] : []),
-        ...result.failed.map((f) => t(f.code, { name: f.name })),
-        ...result.duplicates.map((name) => t('documents.add.duplicate', { name })),
-      ]
-      onNotice(notes)
-
-      if (result.added.length > 0) {
-        const attached = await attachDocuments(db, claimId, result.added.map((d) => d.id))
-        setErrors(attached.ok ? [] : message(attached.errors))
-        if (attached.ok) void startOcrQueue()
+      const result = await addClaimFiles(db, claimId, files, { category: 'other', read: true })
+      if (result.ok) {
+        const notes = [
+          ...(result.added.length > 0 ? [t('documents.add.done', { count: result.added.length })] : []),
+          ...result.failed.map((f) => t(f.code, { name: f.name })),
+          ...result.duplicates.map((name) => t('documents.add.duplicate', { name })),
+        ]
+        onNotice(notes)
+        if (result.added.length > 0) {
+          setErrors([])
+          void startOcrQueue()
+        }
+      } else {
+        setErrors(message(result.errors))
       }
       if (claim === null) {
         onCreated(claimId)
