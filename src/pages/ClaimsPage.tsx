@@ -2,6 +2,7 @@ import { useEffect, useState } from 'preact/hooks'
 import { accountState } from '../data/account-state'
 import { loadReplyWindows } from '../data/reply-windows'
 import {
+  claimStorage,
   deleteDraft,
   getClaim,
   listClaimDocuments,
@@ -24,6 +25,7 @@ import { todayIso } from '../lib/dates'
 import { formatDateVi } from '../lib/format-date'
 import { formatVnd } from '../lib/money'
 import { navigate, route } from '../router'
+import { ClaimEndActions, formatSize } from '../ui/ClaimEndActions'
 import { Icon } from '../ui/Icon'
 import { IconButton } from '../ui/IconButton'
 import { OriginalsStep } from '../ui/OriginalsStep'
@@ -49,12 +51,6 @@ async function claimFileBytes(claimId: string): Promise<number> {
     }
   }
   return total
-}
-
-/** Size for people: MB from 1 MB up (decimal comma), KB below. */
-function formatSize(bytes: number): string {
-  const mb = bytes / (1024 * 1024)
-  return mb >= 1 ? `${mb.toFixed(1).replace('.', ',')} MB` : `${Math.round(bytes / 1024)} KB`
 }
 
 /** One line of an archived claim's document summary: category · date · amount, the parts that exist. */
@@ -228,6 +224,7 @@ function ClaimDetail({ id, today, windows, persons }: ClaimDetailProps) {
   const events = useLive<ClaimEvent[]>(() => listClaimEvents(db, id), [id])
   const documents = useLive<DocumentRecord[]>(() => listClaimDocuments(db, id), [id])
   const fileBytes = useLive<number>(() => claimFileBytes(id), [id])
+  const storage = useLive<{ documents: number; bytes: number }>(() => claimStorage(db, id), [id])
 
   if (loaded === undefined || loaded.id !== id) return <p class="text-fluid-base text-ink-muted">{t('common.loading')}</p>
   const claim = loaded.claim
@@ -363,6 +360,8 @@ function ClaimDetail({ id, today, windows, persons }: ClaimDetailProps) {
           {reopenError}
         </p>
       )}
+
+      <ClaimEndActions claim={claim} storage={storage} />
 
       <OutcomeUndo claim={claim} events={events} />
 
