@@ -87,7 +87,7 @@ hồ sơ và người được BH; Q6 `scan-first-claims` đã archive). Hợp �
   - Depends: 2.4, 1.3
   - UI: —
   - Done when: `need_info` không ảnh mới + có văn bản → không gọi `buildAttachments`, `bundleFileIds` = [giấy yêu cầu]; không ảnh, không văn bản → `build.noNewPhotos`, không ghi gì; `loadBundleFiles` trả được bundle 1 tệp; `composeClaimEmail` chỉ liệt kê tên tệp thật sự đính kèm; nộp lại (draft) vẫn đủ mọi chứng từ
-- [ ] 2.6 Không gửi lại tệp của lần nộp trước (SA đã chốt: design.md Decision 5)
+- [x] 2.6 Không gửi lại tệp của lần nộp trước (SA đã chốt: design.md Decision 5)
   - Scenarios: claim-submission.supplement.rebuild-first, claim-submission.supplement.stale-after-edit, claim-submission.supplement.text-keeps-files, claim-submission.supplement.undo-clears, claim-tracking.reapply.files-and-originals
   - Files: src/data/claims-repo.ts, src/data/files-repo.ts, tests/unit/claims-repo.test.ts
   - Test: npx vitest run tests/unit/claims-repo.test.ts
