@@ -84,6 +84,18 @@ describe('claim-tracking.timeline', () => {
     expect(screen.queryByText(/Chênh lệch/)).toBeNull()
   })
 
+  it('claims.status-text.detail: the timeline date and status label are not selectable, the note and amount are', () => {
+    const claim = claimOf({ status: 'submitted' })
+    const events = [eventOf(claim.id, { status: 'need_info', at: at(28, 11), note: 'Thiếu đơn thuốc', amount: 300000 })]
+    render(<Timeline claim={claim} events={events} />)
+
+    const item = within(screen.getByRole('list', { name: 'Lịch sử' })).getByRole('listitem')
+    expect(within(item).getByText('28/11/2026').closest('.select-none')).not.toBeNull()
+    expect(within(item).getByText('Cần bổ sung').closest('.select-none')).not.toBeNull()
+    expect(within(item).getByText('Thiếu đơn thuốc').closest('.select-none')).toBeNull()
+    expect(within(item).getByText('300.000 đ').closest('.select-none')).toBeNull()
+  })
+
   it('claim-tracking.timeline.order: says so when there are no events yet', () => {
     render(<Timeline claim={claimOf({ status: 'draft' })} events={[]} />)
 

@@ -509,6 +509,100 @@ describe('claim-tracking.status', () => {
   })
 })
 
+describe('claims.status-text and claim-tracking.archive detail', () => {
+  it('claims.status-text.detail: the status label, the overdue mark and each timeline date and status label are not selectable', async () => {
+    const sent = claimOf({ status: 'submitted', totalClaimed: 750000, submittedAt: at(2026, 11, 2) })
+    await db.claims.put(sent)
+    await db.claimEvents.put({
+      id: newId(),
+      claimId: sent.id,
+      at: at(2026, 11, 2),
+      status: 'submitted',
+      note: '',
+      amount: null,
+      updatedAt: now(),
+      deleted: 0,
+    })
+    openDetail(sent.id)
+    render(<ClaimsPage today="2026-11-12" />)
+
+    const article = within(await screen.findByRole('article'))
+    expect(await article.findByText('Quá thời hạn phản hồi 7 ngày làm việc')).toBeInTheDocument()
+    expect(article.getByText('Quá thời hạn phản hồi 7 ngày làm việc').closest('.select-none')).not.toBeNull()
+    expect((await article.findByText('02/11/2026')).closest('.select-none')).not.toBeNull()
+    const statusLabels = article.getAllByText('Đã gửi')
+    expect(statusLabels).toHaveLength(2)
+    for (const label of statusLabels) expect(label.closest('.select-none')).not.toBeNull()
+  })
+
+  it('claims.status-text.reason-selectable: the reason text and the amounts are selectable', async () => {
+    const rejected = claimOf({
+      status: 'rejected',
+      totalClaimed: 750000,
+      submittedAt: at(2026, 11, 2),
+      rejectionReason: 'Thiếu chỉ định xét nghiệm',
+    })
+    await db.claims.put(rejected)
+    openDetail(rejected.id)
+    render(<ClaimsPage today={TODAY} />)
+
+    const article = within(await screen.findByRole('article'))
+    expect(await article.findByText('Thiếu chỉ định xét nghiệm')).toBeInTheDocument()
+    expect(article.getByText('Thiếu chỉ định xét nghiệm').closest('.select-none')).toBeNull()
+    expect(article.getByText('750.000 đ').closest('.select-none')).toBeNull()
+  })
+
+  it('claim-tracking.archive.detail: an archived claim shows "Đã lưu trữ ngày", its document summary without thumbnails, and no archive action', async () => {
+    const archived = claimOf({
+      status: 'paid',
+      totalClaimed: 300000,
+      approvedAmount: 300000,
+      submittedAt: at(2026, 11, 2),
+      archivedAt: at(2026, 12, 9),
+      archivedDocuments: [{ category: 'invoice', docDate: '2026-11-15', amount: 300000, amountConfirmed: true }],
+    })
+    await db.claims.put(archived)
+    openDetail(archived.id)
+    render(<ClaimsPage today={TODAY} />)
+
+    const article = within(await screen.findByRole('article'))
+    const archivedOn = await article.findByText('Đã lưu trữ ngày 09/12/2026')
+    expect(archivedOn.closest('.select-none')).not.toBeNull()
+    expect(article.getByRole('heading', { name: 'Chứng từ (đã xóa ảnh khi lưu trữ)' })).toBeInTheDocument()
+    expect(article.getByText('Hóa đơn · 15/11/2026 · 300.000 đ')).toBeInTheDocument()
+    expect(article.queryByRole('img')).toBeNull()
+    expect(article.queryByRole('button', { name: 'Lưu trữ hồ sơ' })).toBeNull()
+  })
+
+  it('claim-tracking.archive.read-only: an archived rejected claim offers no reapply, undo or outcome form, and the repo refuses reopen', async () => {
+    const rejected = claimOf({
+      status: 'rejected',
+      totalClaimed: 750000,
+      submittedAt: at(2026, 11, 2),
+      rejectionReason: 'Hết hạn',
+      archivedAt: at(2026, 12, 9),
+    })
+    await db.claims.put(rejected)
+    await db.claimEvents.bulkPut([
+      { id: newId(), claimId: rejected.id, at: at(2026, 11, 2), status: 'submitted', note: '', amount: null, updatedAt: now(), deleted: 0 },
+      { id: newId(), claimId: rejected.id, at: at(2026, 11, 3), status: 'rejected', note: 'Hết hạn', amount: null, updatedAt: now(), deleted: 0 },
+    ])
+    openDetail(rejected.id)
+    render(<ClaimsPage today={TODAY} />)
+
+    const article = within(await screen.findByRole('article'))
+    expect(await article.findByText('Đã lưu trữ ngày 09/12/2026')).toBeInTheDocument()
+    expect(article.queryByRole('button', { name: 'Sửa và nộp lại' })).toBeNull()
+    expect(article.queryByRole('button', { name: 'Sửa kết quả' })).toBeNull()
+    expect(article.queryByRole('combobox', { name: 'Kết quả' })).toBeNull()
+    expect(article.queryByRole('button', { name: 'Lưu kết quả' })).toBeNull()
+
+    const reopened = await reopenClaim(db, rejected.id)
+    expect(reopened.ok).toBe(false)
+    expect(Object.values(reopened.errors)).toContain('error.claimArchived')
+  })
+})
+
 describe('claim-tracking.correct: sửa kết quả', () => {
   // A submitted claim whose outcome was recorded as rejected: the event trail is submitted, then rejected.
   async function rejectedByMistake(): Promise<Claim> {

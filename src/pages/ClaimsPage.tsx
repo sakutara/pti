@@ -15,7 +15,7 @@ import { listPersons } from '../data/persons-repo'
 import { threadUrl } from '../data/send-claim'
 import { db } from '../db/db'
 import { awaitingOriginals, isOverdue, replyLimit, requiresOriginals } from '../domain/working-days'
-import type { Claim, ClaimEvent } from '../domain/claim-types'
+import type { ArchivedDocument, Claim, ClaimEvent } from '../domain/claim-types'
 import type { DocumentRecord } from '../domain/document-types'
 import type { ReplyWindow } from '../domain/requirements-schema'
 import type { Person } from '../domain/types'
@@ -55,6 +55,14 @@ async function claimFileBytes(claimId: string): Promise<number> {
 function formatSize(bytes: number): string {
   const mb = bytes / (1024 * 1024)
   return mb >= 1 ? `${mb.toFixed(1).replace('.', ',')} MB` : `${Math.round(bytes / 1024)} KB`
+}
+
+/** One line of an archived claim's document summary: category · date · amount, the parts that exist. */
+function archivedDocumentName(doc: ArchivedDocument): string {
+  const parts = [t(`documents.category.${doc.category}`)]
+  if (doc.docDate) parts.push(formatDateVi(doc.docDate))
+  if (doc.amount !== null) parts.push(formatVnd(doc.amount))
+  return parts.join(' · ')
 }
 
 const LINK =
@@ -231,8 +239,10 @@ function ClaimDetail({ id, today, windows, persons }: ClaimDetailProps) {
   const canAddDocs = claim.status === 'need_info'
   // A draft that was sent before (a reopened rejected claim) is no longer deletable.
   const canDelete = claim.status === 'draft' && claim.submittedAt === null
-  const canReapply = claim.status === 'rejected'
-  const showOutcome = (OUTCOME_SHOWN as readonly string[]).includes(claim.status)
+  // An archived claim is read-only: no reapply and no outcome form (the repo refuses them too).
+  const archived = claim.archivedAt !== null
+  const canReapply = claim.status === 'rejected' && !archived
+  const showOutcome = (OUTCOME_SHOWN as readonly string[]).includes(claim.status) && !archived
   // The box names who wrote the reason: PTI's request (need_info) or the rejection (rejected). Hidden when there is none.
   const reasonHeading =
     claim.status === 'need_info' ? 'claim.detail.request' : claim.status === 'rejected' ? 'claim.detail.rejectReason' : null
@@ -276,15 +286,20 @@ function ClaimDetail({ id, today, windows, persons }: ClaimDetailProps) {
           {t(`claim.type.${claim.type}`)}
         </h2>
         <p class="text-fluid-base text-ink-muted">{personName}</p>
-        <p class="text-fluid-sm font-medium text-ink">{t(`claim.status.${claim.status}`)}</p>
+        <p class="select-none text-fluid-sm font-medium text-ink">{t(`claim.status.${claim.status}`)}</p>
+        {claim.archivedAt !== null && (
+          <p class="select-none text-fluid-sm text-ink-muted">
+            {t('claim.archived.on', { date: formatDateVi(todayIso(new Date(claim.archivedAt))) })}
+          </p>
+        )}
         {late !== null && (
-          <p class="flex items-center gap-1 text-fluid-sm text-red-600 dark:text-red-400">
+          <p class="flex select-none items-center gap-1 text-fluid-sm text-red-600 dark:text-red-400">
             <Icon name="clock-alert" class="size-5" />
             <span>{t('claim.overdue', { days: late })}</span>
           </p>
         )}
         {claim.status === 'submitted' && awaitingOriginals(claim) && (
-          <p class="text-fluid-sm text-red-600 dark:text-red-400">{t('claim.originals.pending')}</p>
+          <p class="select-none text-fluid-sm text-red-600 dark:text-red-400">{t('claim.originals.pending')}</p>
         )}
       </header>
 
@@ -379,10 +394,20 @@ function ClaimDetail({ id, today, windows, persons }: ClaimDetailProps) {
 
       <section aria-labelledby="claim-docs-title" class="flex flex-col gap-2">
         <h3 id="claim-docs-title" class="text-fluid-base font-semibold text-ink">
-          {t('claim.docs.title')}
+          {t(archived ? 'claim.docs.archivedTitle' : 'claim.docs.title')}
         </h3>
-        {documents && documents.length === 0 && <p class="text-fluid-sm text-ink-muted">{t('claim.docs.empty')}</p>}
-        {documents && documents.length > 0 && (
+        {archived && claim.archivedDocuments.length === 0 && <p class="text-fluid-sm text-ink-muted">{t('claim.docs.empty')}</p>}
+        {archived && claim.archivedDocuments.length > 0 && (
+          <ul class="flex flex-col gap-1 text-fluid-sm text-ink">
+            {claim.archivedDocuments.map((doc, index) => (
+              <li key={index} class="rounded-lg bg-surface-2 px-3 py-2">
+                {archivedDocumentName(doc)}
+              </li>
+            ))}
+          </ul>
+        )}
+        {!archived && documents && documents.length === 0 && <p class="text-fluid-sm text-ink-muted">{t('claim.docs.empty')}</p>}
+        {!archived && documents && documents.length > 0 && (
           <>
             <p class="text-fluid-sm text-ink-muted">{t('claim.docs.attached', { count: documents.length })}</p>
             <ul class="flex flex-col gap-1 text-fluid-sm text-ink">
