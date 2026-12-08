@@ -173,7 +173,7 @@ Quy ước chung cho mọi task:
   - UI: W3, W3a, W3b, W3c
   - Done when: `<dialog>` mở bằng `showModal`, lật mọi trang của mọi chứng từ, phím trái/phải, trang lỗi vẫn lật tiếp, trả focus cho `opener`
 
-- [ ] 7.2 Ảnh thu nhỏ trong chi tiết hồ sơ mở trình xem
+- [x] 7.2 Ảnh thu nhỏ trong chi tiết hồ sơ mở trình xem
   - Scenarios: document-library.view.submitted, document-library.view.close
   - Files: src/pages/ClaimsPage.tsx, tests/unit/claims-page.test.tsx
   - Test: npx vitest run tests/unit/claims-page.test.tsx && npx playwright test tests/e2e/claims.spec.ts --trace off
