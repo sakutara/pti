@@ -139,7 +139,7 @@ Quy ước chung cho mọi task:
   - UI: W1, W1a, W1b, W1c
   - Done when: đúng W1; câu xác nhận xóa nháp không còn nói "trở về kho"
 
-- [ ] 6.2 "Được duyệt" hiện số chỉ đọc
+- [x] 6.2 "Được duyệt" hiện số chỉ đọc
   - Scenarios: claim-tracking.status.approved-auto, claim-tracking.status.partial, claim-tracking.status.amount-too-high
   - Files: src/ui/OutcomeForm.tsx, tests/unit/outcome-form.test.tsx, tests/unit/claims-page.test.tsx
   - Test: npx vitest run tests/unit/outcome-form.test.tsx tests/unit/claims-page.test.tsx && npx playwright test tests/e2e/claims.spec.ts --trace off
