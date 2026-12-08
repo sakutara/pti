@@ -131,7 +131,7 @@ Quy ước chung cho mọi task:
 
 ## 6. Danh sách và chi tiết
 
-- [ ] 6.1 Năm chip, mặc định "Đang hoạt động", dấu "Đã lưu trữ", không bôi chọn
+- [x] 6.1 Năm chip, mặc định "Đang hoạt động", dấu "Đã lưu trữ", không bôi chọn
   - Scenarios: claims.list.default-active, claims.list.no-all, claims.list.filter, claims.list.done, claims.list.rejected, claims.list.archived-mark, claims.status-text.list, claims.list.delete-draft, claims.list.no-delete-submitted
   - Files: src/pages/ClaimsPage.tsx, tests/unit/claims-page.test.tsx
   - Test: npx vitest run tests/unit/claims-page.test.tsx && npx playwright test tests/e2e/claims.spec.ts --trace off
