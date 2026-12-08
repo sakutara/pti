@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import { CLAIM_STATUSES, type ClaimStatus } from '../../src/domain/claim-types'
-import { canTransition, submissionKind, validateOutcome } from '../../src/domain/claim-status'
+import { canTransition, submissionKind, validateOutcome, UNDOABLE, undoTarget } from '../../src/domain/claim-status'
+import type { ClaimEvent } from '../../src/domain/claim-types'
 
 const ALLOWED: Array<[ClaimStatus, ClaimStatus]> = [
   ['draft', 'ready'],
@@ -135,5 +136,108 @@ describe('claim-tracking.status: outcome validation', () => {
     expect(validateOutcome('submitted', null, 0, null)).toBeNull()
     expect(validateOutcome('need_info', null, 0, null)).toBeNull()
     expect(validateOutcome('paid', null, 0, null)).toBeNull()
+  })
+})
+
+function ev(id: string, status: ClaimStatus, note = '', amount: number | null = null, deleted: 0 | 1 = 0): ClaimEvent {
+  return { id, claimId: 'c1', at: 0, status, note, amount, updatedAt: 0, deleted }
+}
+
+describe('claim-tracking.correct: undo target', () => {
+  it('claim-tracking.correct.not-submission: submitted is not undoable and yields no target', () => {
+    expect(UNDOABLE).toEqual(['need_info', 'approved', 'partially_approved', 'rejected', 'paid'])
+    expect(UNDOABLE).not.toContain('submitted')
+    expect(undoTarget('submitted', [ev('e1', 'submitted')])).toBeNull()
+  })
+
+  it('claim-tracking.correct.rejected-to-approved: undoing a mistaken rejection returns to submitted with no amount or reason', () => {
+    const events = [ev('e1', 'submitted'), ev('e2', 'rejected', 'Từ chối nhầm')]
+    expect(undoTarget('rejected', events)).toEqual({
+      eventId: 'e2',
+      previous: 'submitted',
+      approvedAmount: null,
+      rejectionReason: null,
+    })
+  })
+
+  it('claim-tracking.correct.restore-request: undoing a rejection after need_info restores the request note', () => {
+    const events = [
+      ev('e1', 'submitted'),
+      ev('e2', 'need_info', 'Bổ sung giấy ra viện'),
+      ev('e3', 'rejected', 'Hết hạn'),
+    ]
+    expect(undoTarget('rejected', events)).toEqual({
+      eventId: 'e3',
+      previous: 'need_info',
+      approvedAmount: null,
+      rejectionReason: 'Bổ sung giấy ra viện',
+    })
+  })
+
+  it('claim-tracking.correct.paid: undoing paid restores the partial amount and note', () => {
+    const events = [
+      ev('e1', 'submitted'),
+      ev('e2', 'partially_approved', 'Thuốc bổ', 500000),
+      ev('e3', 'paid'),
+    ]
+    expect(undoTarget('paid', events)).toEqual({
+      eventId: 'e3',
+      previous: 'partially_approved',
+      approvedAmount: 500000,
+      rejectionReason: 'Thuốc bổ',
+    })
+  })
+
+  it('claim-tracking.correct.paid: undoing approved restores no amount when the previous status is submitted', () => {
+    const events = [ev('e1', 'submitted'), ev('e2', 'approved', '', 750000)]
+    expect(undoTarget('approved', events)).toEqual({
+      eventId: 'e2',
+      previous: 'submitted',
+      approvedAmount: null,
+      rejectionReason: null,
+    })
+  })
+
+  it('claim-tracking.correct.paid: restores from the first event of the previous run', () => {
+    const events = [
+      ev('e1', 'submitted'),
+      ev('e2', 'need_info', 'Bổ sung A'),
+      ev('e3', 'need_info', 'Bổ sung B'),
+      ev('e4', 'rejected'),
+    ]
+    expect(undoTarget('rejected', events)?.rejectionReason).toBe('Bổ sung A')
+  })
+
+  it('claim-tracking.correct.paid: an empty note on the previous event restores as null', () => {
+    const events = [ev('e1', 'submitted'), ev('e2', 'need_info', '   '), ev('e3', 'rejected')]
+    expect(undoTarget('rejected', events)?.rejectionReason).toBeNull()
+  })
+
+  it('claim-tracking.correct.rejected-to-approved: a run containing an originals event keeps it and targets only its first event', () => {
+    const events = [
+      ev('e1', 'submitted'),
+      ev('e2', 'rejected', 'Nhầm'),
+      ev('e3', 'rejected', 'Bản gốc đã nộp'),
+    ]
+    const target = undoTarget('rejected', events)
+    expect(target?.eventId).toBe('e2')
+    expect(target?.previous).toBe('submitted')
+  })
+
+  it('claim-tracking.correct.rejected-to-approved: a missing previous event yields null', () => {
+    expect(undoTarget('rejected', [])).toBeNull()
+    expect(undoTarget('rejected', [ev('e1', 'rejected')])).toBeNull()
+  })
+
+  it('claim-tracking.correct.rejected-to-approved: a current status with no matching last event yields null', () => {
+    expect(undoTarget('rejected', [ev('e1', 'submitted'), ev('e2', 'approved')])).toBeNull()
+  })
+
+  it('claim-tracking.correct.rejected-to-approved: an impossible previous-to-current move yields null', () => {
+    expect(undoTarget('rejected', [ev('e1', 'approved'), ev('e2', 'rejected')])).toBeNull()
+  })
+
+  it('claim-tracking.correct.rejected-to-approved: soft-deleted events are ignored', () => {
+    expect(undoTarget('rejected', [ev('e1', 'submitted'), ev('e2', 'rejected', '', null, 1)])).toBeNull()
   })
 })

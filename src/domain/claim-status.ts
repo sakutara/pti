@@ -1,5 +1,5 @@
 // Status transitions of a claim and the rules for recording an outcome. Used by claims-repo.setStatus.
-import type { Claim, ClaimStatus } from './claim-types'
+import type { Claim, ClaimEvent, ClaimStatus } from './claim-types'
 
 /**
  * Allowed moves. draft -> ready and ready -> submitted are the app's own steps; ready -> draft happens when a ready claim
@@ -65,4 +65,46 @@ export function validateOutcome(
     return { field: 'rejectionReason', code: 'error.reasonRequired' }
   }
   return null
+}
+
+/** Statuses that an outcome correction may undo. A submission is never undoable. */
+export const UNDOABLE: readonly ClaimStatus[] = ['need_info', 'approved', 'partially_approved', 'rejected', 'paid']
+
+export interface UndoTarget {
+  /** The first event of the current run: the mistaken event that gets soft-deleted. */
+  eventId: string
+  /** The status the claim returns to. */
+  previous: ClaimStatus
+  approvedAmount: number | null
+  rejectionReason: string | null
+}
+
+/**
+ * Works out what undoing the latest outcome does. events are the live events of the claim, oldest first. The run is
+ * the trailing chain of events whose status is current; eventId is the run's first event, and later events in the run
+ * stay as they are. previous is the status of the event just before the run, and must allow a move to current.
+ * The amount is restored only when previous is approved or partially_approved, and the note (blank -> null) only when
+ * previous is need_info, partially_approved or rejected; both come from the first event of the previous run.
+ * Returns null when current is not undoable, the events are missing, or the move is not allowed.
+ */
+export function undoTarget(current: ClaimStatus, events: readonly ClaimEvent[]): UndoTarget | null {
+  if (!UNDOABLE.includes(current)) return null
+  const live = events.filter((e) => e.deleted === 0)
+  let runStart = live.length
+  while (runStart > 0 && live[runStart - 1].status === current) runStart--
+  if (runStart === live.length || runStart === 0) return null
+  const previous = live[runStart - 1].status
+  if (!canTransition(previous, current)) return null
+
+  let entryIndex = runStart - 1
+  while (entryIndex > 0 && live[entryIndex - 1].status === previous) entryIndex--
+  const entering = live[entryIndex]
+
+  const note = entering.note.trim() === '' ? null : entering.note
+  return {
+    eventId: live[runStart].id,
+    previous,
+    approvedAmount: previous === 'approved' || previous === 'partially_approved' ? entering.amount : null,
+    rejectionReason: previous === 'need_info' || previous === 'partially_approved' || previous === 'rejected' ? note : null,
+  }
 }
