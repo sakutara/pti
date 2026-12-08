@@ -128,7 +128,7 @@ hồ sơ và người được BH; Q6 `scan-first-claims` đã archive). Hợp �
   - Depends: 2.3, 1.4
   - UI: ui.md W2
   - Done when: `Access = 'full' | 'supplement' | 'none'`; `need_info` sửa được trường bước Kiểm tra, loại hồ sơ khóa kèm `claim.supplement.typeLocked`; bước 0 vẫn thêm ảnh; bước Đọc và nút "đọc lại" không ghi đè trường (test cũ "treatment fields stay read-only" đổi theo)
-- [ ] 4.2 `SupplementPanel` ở đầu bước Kiểm tra
+- [x] 4.2 `SupplementPanel` ở đầu bước Kiểm tra
   - Scenarios: claim-tracking.reapply.reopen, claim-submission.supplement.long-text, claim-submission.supplement.offline
   - Files: src/ui/wizard/SupplementPanel.tsx, src/ui/wizard/StepCheck.tsx, tests/unit/supplement-panel.test.tsx
   - Test: npx vitest run tests/unit/supplement-panel.test.tsx tests/unit/claim-wizard.test.tsx
