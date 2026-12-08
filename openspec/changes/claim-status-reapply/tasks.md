@@ -80,7 +80,7 @@ hồ sơ và người được BH; Q6 `scan-first-claims` đã archive). Hợp �
   - Depends: 2.3
   - UI: —
   - Done when: cả ba đường (Gmail, `markSubmittedAfterSend`, mailto) ghi `supplementText`, `rejectionReason`, `approvedAmount` = null, `submittedAt` mới, note sự kiện = văn bản đã trim hoặc ''
-- [ ] 2.5 Bổ sung chỉ bằng văn bản: bundle một tệp giấy yêu cầu
+- [x] 2.5 Bổ sung chỉ bằng văn bản: bundle một tệp giấy yêu cầu
   - Scenarios: claim-submission.supplement.text-only, claim-submission.supplement.nothing-new, claim-submission.supplement.bundle, claim-tracking.reapply.send
   - Files: src/data/send-claim.ts, tests/unit/send-claim.test.ts
   - Test: npx vitest run tests/unit/send-claim.test.ts
