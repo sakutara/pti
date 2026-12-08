@@ -97,7 +97,7 @@ hồ sơ và người được BH; Q6 `scan-first-claims` đã archive). Hợp �
 
 ## 3. Trang chi tiết hồ sơ
 
-- [ ] 3.1 Ghi và hiện nội dung PTI yêu cầu; hộp lý do từ chối
+- [x] 3.1 Ghi và hiện nội dung PTI yêu cầu; hộp lý do từ chối
   - Scenarios: claim-tracking.status.need-info-request, claim-tracking.status.need-info-empty
   - Files: src/ui/OutcomeForm.tsx, src/pages/ClaimsPage.tsx, tests/unit/claims-page.test.tsx
   - Test: npx vitest run tests/unit/claims-page.test.tsx
