@@ -97,7 +97,7 @@ Quy ước chung cho mọi task:
 
 ## 5. Tự dọn
 
-- [ ] 5.1 Quy tắc "không dùng đến" và `planCleanup` (chỉ đọc)
+- [x] 5.1 Quy tắc "không dùng đến" và `planCleanup` (chỉ đọc)
   - Scenarios: document-library.cleanup.no-claim, document-library.cleanup.recent, document-library.cleanup.deleted-claim, document-library.cleanup.missing-claim, document-library.cleanup.live-claims, document-library.cleanup.built-file, document-library.cleanup.last-submitted, document-library.cleanup.card-reference, document-library.cleanup.shared-file, document-library.cleanup.dead-references
   - Files: src/data/document-cleanup.ts, tests/unit/document-cleanup.test.ts
   - Test: npx vitest run tests/unit/document-cleanup.test.ts
