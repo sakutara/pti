@@ -38,7 +38,7 @@ export function SupplementPanel({ claim, editable, onChange }: SupplementPanelPr
       {claim.rejectionReason !== null && (
         <div class="flex flex-col gap-1 rounded-xl bg-surface-2 p-4">
           <p class="text-fluid-sm font-medium text-ink-muted">{reasonLabel}</p>
-          <p class="text-fluid-base text-ink">{claim.rejectionReason}</p>
+          <p class="whitespace-pre-line text-fluid-base text-ink">{claim.rejectionReason}</p>
         </div>
       )}
       <div class="flex flex-col gap-1">
