@@ -2,6 +2,7 @@ import type { AppDB } from '../db/db'
 import { newId, now } from '../db/db'
 import { enqueue } from '../sync/outbox'
 import type { FileKind, FileOwnerType, Person, StoredFile } from '../domain/types'
+import type { Claim } from '../domain/claim-types'
 import { downscaleImage, sha256 } from '../lib/image'
 
 export type Downscale = (file: Blob) => Promise<{ blob: Blob; width: number; height: number }>
@@ -105,6 +106,21 @@ export async function getStoredFile(db: AppDB, id: string): Promise<StoredFile |
 const BUNDLE_STATUSES: readonly string[] = ['draft', 'ready', 'need_info']
 
 export type BundleResult = { ok: true; fileIds: string[] } | { ok: false; errors: Record<string, string> }
+
+/**
+ * Empties the claim's bundle because the files no longer match the claim (design Decision 5). Must run inside a
+ * transaction that includes db.files and db.outbox; the caller stores the returned claim (one claim.upsert).
+ * Each live bundle file is soft-deleted with one file.delete op. Returns the claim with bundleFileIds = [].
+ */
+export async function discardBundle(db: AppDB, claim: Claim, t: number): Promise<Claim> {
+  for (const oldId of claim.bundleFileIds) {
+    const old = await db.files.get(oldId)
+    if (!old || old.deleted === 1) continue
+    await db.files.update(oldId, { deleted: 1, updatedAt: t })
+    await enqueue(db, { type: 'file.delete', entity: 'file', entityId: oldId, payload: { id: oldId } })
+  }
+  return { ...claim, bundleFileIds: [], updatedAt: t }
+}
 
 /**
  * Replaces the claim's bundle with the given PDFs (the claim form first, then the attachments). The previous bundle

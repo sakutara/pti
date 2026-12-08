@@ -11,6 +11,8 @@ import {
 import type { DocumentRecord } from '../domain/document-types'
 import { canTransition, validateOutcome } from '../domain/claim-status'
 import { recomputeClaimTotal } from './claim-totals'
+import { discardBundle } from './files-repo'
+import { t } from '../i18n'
 
 export type ClaimResult = { ok: true; claim: Claim } | { ok: false; errors: Record<string, string> }
 export type RepoResult = { ok: true } | { ok: false; errors: Record<string, string> }
@@ -308,6 +310,7 @@ export async function deleteDraft(db: AppDB, claimId: string): Promise<RepoResul
   return db.transaction('rw', db.claims, db.documents, db.outbox, async (): Promise<RepoResult> => {
     const claim = await liveClaim(db, claimId)
     if (!claim) return { ok: false, errors: notFound }
+    if (claim.submittedAt !== null) return { ok: false, errors: { status: 'error.claimSent' } }
     if (claim.status !== 'draft') return { ok: false, errors: { status: 'error.notDraft' } }
 
     const t = now()
@@ -358,6 +361,41 @@ export async function setStatus(
       note: event.note ?? '',
       amount: event.amount ?? null,
       updatedAt: t,
+      deleted: 0,
+    }
+    await db.claimEvents.put(entry)
+    await enqueue(db, { type: 'claimEvent.upsert', entity: 'claimEvent', entityId: entry.id, payload: entry })
+    return { ok: true, claim: next }
+  })
+}
+
+/**
+ * Reopens a rejected claim for a new submission: status draft at the check step (wizardStep 2). The bundle is
+ * discarded (design Decision 5). rejectionReason, submittedAt, lastSubmittedFileIds and originalsSubmittedAt stay.
+ * Writes the claim, the draft event and the file.delete ops in one transaction.
+ */
+export async function reopenClaim(db: AppDB, claimId: string): Promise<ClaimResult> {
+  return db.transaction('rw', db.claims, db.claimEvents, db.files, db.outbox, async (): Promise<ClaimResult> => {
+    const claim = await liveClaim(db, claimId)
+    if (!claim) return { ok: false, errors: notFound }
+    if (claim.status !== 'rejected') {
+      return { ok: false, errors: { status: 'error.statusTransitionInvalid' } }
+    }
+
+    const t0 = now()
+    const cleared = await discardBundle(db, claim, t0)
+    const next: Claim = { ...cleared, status: 'draft', wizardStep: 2, updatedAt: t0 }
+    await db.claims.put(next)
+    await enqueue(db, { type: 'claim.upsert', entity: 'claim', entityId: claimId, payload: next })
+
+    const entry: ClaimEvent = {
+      id: newId(),
+      claimId,
+      at: t0,
+      status: 'draft',
+      note: t('claim.reapply.noteEvent'),
+      amount: null,
+      updatedAt: t0,
       deleted: 0,
     }
     await db.claimEvents.put(entry)
