@@ -42,7 +42,7 @@ hồ sơ và người được BH; Q6 `scan-first-claims` đã archive). Hợp �
     `error.undoUnavailable` "Không hoàn tác được kết quả này."; `error.claimSent` "Hồ sơ đã từng gửi nên không xóa được.";
     đổi `claim.review.noNewPhotos` thành "Thêm ảnh mới hoặc viết thông tin bổ sung"; đổi `claim.needInfoNote` thành
     "Hồ sơ đang cần bổ sung: sửa được thông tin (trừ loại hồ sơ) và thêm chứng từ, trạng thái giữ nguyên."
-- [ ] 1.5 Quá hạn đếm từ ngày muộn hơn giữa lần gửi gần nhất và ngày nộp bản gốc
+- [x] 1.5 Quá hạn đếm từ ngày muộn hơn giữa lần gửi gần nhất và ngày nộp bản gốc
   - Scenarios: claim-tracking.overdue.resubmitted-originals, claim-tracking.overdue.originals-pending, claim-tracking.overdue.mark
   - Files: src/domain/working-days.ts, tests/unit/working-days.test.ts
   - Test: npx vitest run tests/unit/working-days.test.ts
