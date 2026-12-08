@@ -393,3 +393,276 @@ test.describe('claim-tracking.correct: a wrongly recorded outcome is corrected',
     })
   }
 })
+
+const REQUEST = 'Bổ sung mã chẩn đoán đúng'
+const SUPPLEMENT = 'Mã chẩn đoán đúng là J02.9'
+const REASON = 'Thiếu chỉ định xét nghiệm'
+const EXPLANATION = 'Đã bổ sung chỉ định'
+
+interface StoredClaim {
+  id: string
+  status: string
+  submittedAt: number | null
+  rejectionReason: string | null
+  supplementText: string | null
+  bundleFileIds: string[]
+}
+interface StoredEvent {
+  at: number
+  status: string
+  note: string
+}
+
+/** Every row of one store of the app's IndexedDB, read in the page. */
+async function storedRows<T>(page: Page, store: string): Promise<T[]> {
+  return page.evaluate(
+    (store) =>
+      new Promise<unknown[]>((resolve, reject) => {
+        const open = indexedDB.open('pti')
+        open.onerror = () => reject(open.error)
+        open.onsuccess = () => {
+          const db = open.result
+          const request = db.transaction(store, 'readonly').objectStore(store).getAll()
+          request.onerror = () => reject(request.error)
+          request.onsuccess = () => {
+            db.close()
+            resolve(request.result)
+          }
+        }
+      }),
+    store,
+  ) as Promise<T[]>
+}
+
+/** The only claim of the test. */
+async function storedClaim(page: Page): Promise<StoredClaim> {
+  const claims = await storedRows<StoredClaim>(page, 'claims')
+  expect(claims).toHaveLength(1)
+  return claims[0]
+}
+
+/** The claim's events, oldest first. */
+async function storedEvents(page: Page): Promise<StoredEvent[]> {
+  return (await storedRows<StoredEvent>(page, 'claimEvents')).sort((a, b) => a.at - b.at)
+}
+
+/** Records the outcome "Cần bổ sung" with a request note on a sent claim's detail. */
+async function recordNeedInfo(page: Page) {
+  await page.getByLabel('Kết quả', { exact: true }).selectOption({ label: 'Cần bổ sung' })
+  await page.getByLabel('Nội dung PTI yêu cầu bổ sung (không bắt buộc)', { exact: true }).fill(REQUEST)
+  await page.getByRole('button', { name: 'Lưu kết quả', exact: true }).click()
+  await expect(page.getByRole('link', { name: 'Bổ sung chứng từ và gửi lại', exact: true })).toBeVisible()
+}
+
+/** A sent claim recorded as need_info, opened in the wizard at the check step. */
+async function openSupplement(page: Page) {
+  await sendOutpatientAndOpen(page, noShot)
+  await recordNeedInfo(page)
+  await page.getByRole('link', { name: 'Bổ sung chứng từ và gửi lại', exact: true }).click()
+  await expect(supplementField(page)).toBeVisible()
+}
+
+/** A sent claim recorded as rejected with REASON, on its detail. */
+async function sendAndReject(page: Page) {
+  await sendOutpatientAndOpen(page, noShot)
+  await page.getByLabel('Kết quả', { exact: true }).selectOption({ label: 'Từ chối' })
+  await page.getByLabel('Lý do', { exact: true }).fill(REASON)
+  await page.getByRole('button', { name: 'Lưu kết quả', exact: true }).click()
+  await expect(page.getByRole('button', { name: 'Sửa và nộp lại', exact: true })).toBeVisible()
+}
+
+/** Taps "Sửa và nộp lại" and waits for the wizard's check step. */
+async function reapply(page: Page) {
+  await page.getByRole('button', { name: 'Sửa và nộp lại', exact: true }).click()
+  await expect(page).toHaveURL(/#\/claims\/[^/]+\/edit$/)
+  await expect(supplementField(page)).toBeVisible()
+}
+
+function supplementField(page: Page) {
+  return page.getByLabel('Thông tin bổ sung (gửi kèm trong email)', { exact: true })
+}
+
+const buildButton = (page: Page) => page.getByRole('button', { name: 'Dựng hai tệp PDF', exact: true })
+const openMailButton = (page: Page) => page.getByRole('button', { name: 'Mở email đã điền', exact: true })
+
+/** Taps "Mở email đã điền" and returns the mailto: URL the app navigated to, read from the Navigation API. */
+async function openMail(page: Page): Promise<{ subject: string; body: string }> {
+  await page.evaluate(() => {
+    const target = window as unknown as { navigation: EventTarget; ptiMailto?: string }
+    target.navigation.addEventListener('navigate', (event) => {
+      const { url } = (event as Event & { destination: { url: string } }).destination
+      if (url.startsWith('mailto:')) target.ptiMailto = url
+    })
+  })
+  await openMailButton(page).click()
+  const read = () => page.evaluate(() => (window as unknown as { ptiMailto?: string }).ptiMailto ?? '')
+  await expect.poll(read).toMatch(/^mailto:/)
+  const params = new URLSearchParams((await read()).split('?')[1])
+  return { subject: params.get('subject') ?? '', body: params.get('body') ?? '' }
+}
+
+/** Saves the built files and returns them parsed, after checking that exactly `count` downloads happen. */
+async function saveBuiltFiles(page: Page, count: number) {
+  const downloads: Download[] = []
+  const collect = (download: Download) => downloads.push(download)
+  page.on('download', collect)
+  await page.getByRole('button', { name: 'Lưu hai tệp PDF', exact: true }).click()
+  await expect.poll(() => downloads.length, { timeout: 15_000 }).toBe(count)
+  await page.waitForTimeout(500)
+  expect(downloads).toHaveLength(count)
+  page.off('download', collect)
+  return Promise.all(downloads.map(readPdf))
+}
+
+async function confirmSent(page: Page) {
+  await page.getByRole('button', { name: 'Tôi đã gửi email', exact: true }).click()
+  await expect(page.getByText(/^Hồ sơ đã gửi\./)).toBeVisible()
+}
+
+test.describe('claim-submission.supplement: a supplement by text', () => {
+  test.setTimeout(180_000)
+
+  test('claim-submission.supplement.rebuild-first: a need_info claim has no built files and no send step until it is built again', async ({
+    page,
+  }) => {
+    await sendOutpatientAndOpen(page, noShot)
+    const previous = (await storedClaim(page)).bundleFileIds
+    expect(previous.length).toBeGreaterThan(0)
+
+    await recordNeedInfo(page)
+    await page.getByRole('link', { name: 'Bổ sung chứng từ và gửi lại', exact: true }).click()
+    await expect(buildButton(page)).toBeVisible()
+    await expect(page.getByText('Dựng hai tệp PDF trước khi gửi.', { exact: true })).toBeVisible()
+    await expect(openMailButton(page)).toHaveCount(0)
+    await expect(page.getByRole('button', { name: 'Tôi đã gửi email', exact: true })).toHaveCount(0)
+
+    expect((await storedClaim(page)).bundleFileIds).toEqual([])
+    const files = await storedRows<{ id: string; deleted: number }>(page, 'files')
+    expect(files.filter((f) => previous.includes(f.id)).map((f) => f.deleted)).toEqual(previous.map(() => 1))
+  })
+
+  test('claim-submission.supplement.text-only: text typed and built at once is sent by mailto with only the claim form', async ({
+    page,
+  }) => {
+    await openSupplement(page)
+    await expect(page.getByText(REQUEST, { exact: true })).toBeVisible()
+
+    // Build is tapped straight from the text field: nothing else blurs it or waits for the autosave first.
+    await supplementField(page).fill(SUPPLEMENT)
+    await buildButton(page).click()
+    await expect(openMailButton(page)).toBeVisible({ timeout: 60_000 })
+
+    const files = await saveBuiltFiles(page, 1)
+    expect(files[0].name).toMatch(/^GYC .+\.pdf$/)
+    const mail = await openMail(page)
+    expect(mail.subject).toMatch(/^\[Bổ sung\] /)
+    expect(mail.body).toContain(`Thông tin bổ sung:\n${SUPPLEMENT}\n`)
+    expect(mail.body.split('Tệp đính kèm:\n')[1].split('\n\n')[0]).toBe(`- ${files[0].name}`)
+
+    await confirmSent(page)
+    const claim = await storedClaim(page)
+    expect(claim.status).toBe('submitted')
+    expect(claim.supplementText).toBeNull()
+    expect((await storedEvents(page)).at(-1)).toMatchObject({ status: 'submitted', note: SUPPLEMENT })
+  })
+})
+
+test.describe('claim-tracking.reapply: a rejected claim is sent again', () => {
+  test.setTimeout(180_000)
+
+  test('claim-tracking.reapply.reopen: "Sửa và nộp lại" makes a draft that opens at the check step with the reason', async ({
+    page,
+  }) => {
+    await sendAndReject(page)
+    await reapply(page)
+
+    await expect(page.getByText('Lý do từ chối', { exact: true })).toBeVisible()
+    await expect(page.getByText(REASON, { exact: true })).toBeVisible()
+    await expect(page.locator('#claim-section-type')).toBeVisible()
+    await expect(buildButton(page)).toBeVisible()
+    expect((await storedClaim(page)).status).toBe('draft')
+    expect((await storedEvents(page)).at(-1)).toMatchObject({ status: 'draft', note: 'Mở lại để nộp lại' })
+  })
+
+  test('claim-tracking.reapply.send, claim-tracking.reapply.after-send: the resubmission has all documents and the explanation, then is submitted', async ({
+    page,
+  }) => {
+    await sendAndReject(page)
+    const firstSubmittedAt = (await storedClaim(page)).submittedAt!
+    expect(firstSubmittedAt).not.toBeNull()
+    await reapply(page)
+
+    await supplementField(page).fill(EXPLANATION)
+    await buildButton(page).click()
+    await expect(openMailButton(page)).toBeVisible({ timeout: 60_000 })
+
+    const [form, attachments] = await saveBuiltFiles(page, 2)
+    expect(form.name).toMatch(/^GYC .+\.pdf$/)
+    // One page for each of the 3 documents (invoice, prescription, itemised list), at least.
+    expect(attachments.pages).toBeGreaterThanOrEqual(3)
+    const mail = await openMail(page)
+    expect(mail.subject.startsWith('[Nộp lại] HS YCBT – '), mail.subject).toBe(true)
+    expect(mail.body).toContain(`Thông tin bổ sung:\n${EXPLANATION}\n`)
+
+    const beforeSend = Date.now()
+    await confirmSent(page)
+    const claim = await storedClaim(page)
+    expect(claim.status).toBe('submitted')
+    expect(claim.submittedAt).toBeGreaterThanOrEqual(beforeSend)
+    expect(claim.submittedAt).toBeGreaterThan(firstSubmittedAt)
+    expect(claim.rejectionReason).toBeNull()
+    expect(claim.supplementText).toBeNull()
+    expect((await storedEvents(page)).at(-1)).toMatchObject({ status: 'submitted', note: EXPLANATION })
+  })
+})
+
+/**
+ * The panel at the top of the check step: its box and text field come before the first field, stay inside the wizard's
+ * content column, cause no sideways scroll, and the field and the build button are touch targets.
+ */
+async function expectPanelLayout(page: Page, viewport: string, label: string, text: string, shot: string) {
+  const heading = page.getByText(label, { exact: true })
+  await expect(heading).toBeVisible()
+  await expect(page.getByText(text, { exact: true })).toBeVisible()
+  const box = await heading.locator('..').boundingBox()
+  const field = await supplementField(page).boundingBox()
+  const first = page.locator('#claim-section-type')
+  const column = await first.boundingBox()
+  const firstControl = await first.locator('button, input, select').first().boundingBox()
+  if (!box || !field || !column || !firstControl) throw new Error('panel or first field not rendered')
+
+  expect(box.y + box.height).toBeLessThanOrEqual(field.y)
+  expect(field.y + field.height).toBeLessThanOrEqual(firstControl.y)
+  for (const part of [box, field]) {
+    expect(part.x).toBeGreaterThanOrEqual(column.x - 1)
+    expect(part.x + part.width).toBeLessThanOrEqual(column.x + column.width + 1)
+  }
+  await expectTouchTarget(supplementField(page))
+  await expectTouchTarget(buildButton(page))
+  await probe(page, viewport, shot)
+}
+
+for (const [viewport, size] of [
+  ['narrow', NARROW],
+  ['wide', WIDE],
+] as const) {
+  test.describe(`supplement and reapply panel at ${size.width} px`, () => {
+    test.use({ viewport: size })
+    test.setTimeout(180_000)
+
+    test(`claim-submission.supplement.layout.${viewport}: the request box and the text come before the first field`, async ({
+      page,
+    }) => {
+      await openSupplement(page)
+      await expectPanelLayout(page, viewport, 'PTI yêu cầu bổ sung', REQUEST, 'supplement-panel')
+    })
+
+    test(`claim-tracking.reapply.layout.${viewport}: the reason box and the text come before the first field`, async ({
+      page,
+    }) => {
+      await sendAndReject(page)
+      await reapply(page)
+      await expectPanelLayout(page, viewport, 'Lý do từ chối', REASON, 'reapply-panel')
+    })
+  })
+}
