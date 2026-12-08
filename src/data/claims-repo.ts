@@ -161,6 +161,7 @@ export async function createDraft(db: AppDB, input: ClaimInput, today: string): 
       totalClaimed: 0,
       approvedAmount: null,
       rejectionReason: null,
+      supplementText: null,
       submittedAt: null,
       bundleFileIds: [],
       wizardStep: 0,
