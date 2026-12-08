@@ -1,11 +1,27 @@
-import { describe, it, expect, afterEach, beforeEach, vi } from 'vitest'
+import { describe, it, expect, afterAll, afterEach, beforeAll, beforeEach, vi } from 'vitest'
 import Dexie from 'dexie'
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { Blob as NodeBlob } from 'node:buffer'
 import { AppDB } from '../../src/db/db'
 import type { Claim, ClaimStatus } from '../../src/domain/claim-types'
 import type { DocumentRecord } from '../../src/domain/document-types'
-import type { Person } from '../../src/domain/types'
+import type { Account, Person, StoredFile } from '../../src/domain/types'
+import { parseAdministrator, parseClaimRequirements } from '../../src/domain/requirements-schema'
+import { docsFileName, formFileName } from '../../src/domain/file-names'
+import type { FormAssets } from '../../src/lib/claim-form-pdf'
+import * as attachments from '../../src/lib/attachments-pdf'
 import { listClaimEvents } from '../../src/data/claims-repo'
-import { markSentByMailto, markSubmittedAfterSend, readUnsavedGmailSend, sendClaimByGmail } from '../../src/data/send-claim'
+import {
+  buildClaimFiles,
+  composeClaimEmail,
+  loadBundleFiles,
+  markSentByMailto,
+  markSubmittedAfterSend,
+  readUnsavedGmailSend,
+  sendClaimByGmail,
+  type ClaimContext,
+} from '../../src/data/send-claim'
 import { sendMessage, GmailError, TokenExpiredError } from '../../src/lib/gmail'
 import { accessToken, gmailSession, invalidateToken } from '../../src/data/gmail-session'
 import { setOnline } from '../setup'
@@ -442,5 +458,224 @@ describe('claim-submission.supplement.text-only: the submit record for a text-on
     vi.mocked(sendMessage).mockResolvedValue({ id: 'm9', threadId: 't9' })
     expect((await sendClaimByGmail(gmailDb, CLAIM, emailInput())).ok).toBe(true)
     expect(await submittedNote(gmailDb)).toBe('')
+  })
+})
+
+// ---- Text-only supplements and bundles of one file (claim-submission.supplement.*, claim-tracking.reapply.send) ----
+
+vi.mock('../../src/lib/attachments-pdf', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../src/lib/attachments-pdf')>()
+  return { ...actual, buildAttachments: vi.fn(actual.buildAttachments) }
+})
+
+function parsedJson<T>(parse: (json: unknown) => { ok: true; data: T } | { ok: false; error: unknown }, path: string): T {
+  const result = parse(JSON.parse(readFileSync(join(process.cwd(), path), 'utf8')))
+  if (!result.ok) throw new Error(String(result.error))
+  return result.data
+}
+
+const BUILD_REQUIREMENTS = parsedJson(parseClaimRequirements, 'public/data/claim-requirements.json')
+const BUILD_ADMINISTRATOR = parsedJson(parseAdministrator, 'public/data/administrators/marsh.json')
+const BUILD_ACCOUNT: Account = {
+  id: 'account-1',
+  displayName: 'Tài khoản mẫu',
+  administrator: 'marsh',
+  claimEmail: null,
+  claimCc: ['me@example.com'],
+  defaultBank: { bankName: 'Vietcombank', accountName: 'NGUYEN VAN A', accountNumber: '0123456789' },
+  onboardedAt: 1,
+  updatedAt: 1,
+  deleted: 0,
+}
+const PNG = Uint8Array.from(
+  Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==', 'base64'),
+)
+const SUPPLEMENT_TEXT = 'Mã chẩn đoán đúng là J02.9'
+
+function buildHolder(): Person {
+  return { ...person(), accountId: 'account-1', phone: '0900000000', email: 'a@example.com', jobTitle: 'Kỹ sư', bank: null }
+}
+
+function buildClaim(overrides: Partial<Claim>): Claim {
+  return { ...claim('ready'), diagnosis: 'Viêm họng', totalClaimed: 450000, wizardStep: 5, ...overrides }
+}
+
+function buildDoc(id: string, category: DocumentRecord['category'], fileId: string): DocumentRecord {
+  return {
+    id,
+    personId: HOLDER,
+    claimId: CLAIM,
+    category,
+    fileIds: [fileId],
+    docDate: '2026-11-20',
+    amount: category === 'invoice' ? 450000 : null,
+    amountSource: 'manual',
+    amountConfirmed: category === 'invoice',
+    ocrStatus: 'none',
+    ocrText: null,
+    ocrCandidates: [],
+    lowResolution: false,
+    createdAt: 1,
+    updatedAt: 1,
+    deleted: 0,
+  }
+}
+
+const ALL_DOCS = [buildDoc('inv', 'invoice', 'f-inv'), buildDoc('bd', 'invoice-breakdown', 'f-bd'), buildDoc('rx', 'prescription', 'f-rx')]
+
+async function seedBuild(db: AppDB, overrides: Partial<Claim>) {
+  await db.persons.put(buildHolder())
+  await db.claims.put(buildClaim(overrides))
+  for (const id of ['f-inv', 'f-bd', 'f-rx']) {
+    const file: StoredFile = {
+      id,
+      ownerType: 'document',
+      ownerId: id,
+      kind: 'document',
+      mime: 'image/png',
+      blob: new NodeBlob([PNG], { type: 'image/png' }) as unknown as Blob,
+      bytes: PNG.byteLength,
+      sha256: 'x',
+      createdAt: 1,
+      updatedAt: 1,
+      deleted: 0,
+    }
+    await db.files.put(file)
+  }
+}
+
+function formAssetsFromDisk(): FormAssets {
+  const read = (path: string) => new Uint8Array(readFileSync(join(process.cwd(), path)))
+  return {
+    template: read('public/forms/gyc-template.pdf'),
+    layout: JSON.parse(readFileSync(join(process.cwd(), 'public/forms/gyc-fields.json'), 'utf8')),
+    regularFont: read('public/fonts/NotoSans-Regular.ttf'),
+    boldFont: read('public/fonts/NotoSans-Bold.ttf'),
+  }
+}
+
+function buildOptions() {
+  return { loadAssets: async () => formAssetsFromDisk(), encode: async (bytes: Uint8Array) => bytes }
+}
+
+function contextOf(claimRow: Claim, documents: DocumentRecord[]): ClaimContext {
+  const holder = buildHolder()
+  return {
+    claim: claimRow,
+    account: BUILD_ACCOUNT,
+    administrator: BUILD_ADMINISTRATOR,
+    requirements: BUILD_REQUIREMENTS,
+    patient: holder,
+    holder,
+    documents,
+  }
+}
+
+describe('claim-submission.supplement.text-only: text without new photos', () => {
+  beforeAll(() => {
+    vi.stubGlobal('Blob', NodeBlob)
+  })
+  afterAll(() => {
+    vi.unstubAllGlobals()
+  })
+
+  it('claim-submission.supplement.text-only: a need_info claim with no new photo and text builds only the claim form', async () => {
+    const db = freshDb()
+    await seedBuild(db, {
+      status: 'need_info',
+      lastSubmittedFileIds: ['f-inv', 'f-bd', 'f-rx'],
+      supplementText: SUPPLEMENT_TEXT,
+    })
+    const claimRow = (await db.claims.get(CLAIM)) as Claim
+
+    const outcome = await buildClaimFiles(db, contextOf(claimRow, ALL_DOCS), buildOptions())
+    expect(outcome).toEqual({ ok: true })
+    expect(attachments.buildAttachments).not.toHaveBeenCalled()
+
+    const saved = (await db.claims.get(CLAIM)) as Claim
+    expect(saved.status).toBe('need_info')
+    expect(saved.bundleFileIds).toHaveLength(1)
+    const files = await loadBundleFiles(db, saved)
+    expect(files?.map((f) => f.name)).toEqual([formFileName(claimRow.reason)])
+  })
+
+  it('claim-submission.supplement.text-only: the email lists only the attached claim form and carries the supplement text', async () => {
+    const db = freshDb()
+    await seedBuild(db, {
+      status: 'need_info',
+      lastSubmittedFileIds: ['f-inv', 'f-bd', 'f-rx'],
+      supplementText: SUPPLEMENT_TEXT,
+    })
+    const claimRow = (await db.claims.get(CLAIM)) as Claim
+    await buildClaimFiles(db, contextOf(claimRow, ALL_DOCS), buildOptions())
+    const saved = (await db.claims.get(CLAIM)) as Claim
+
+    const composed = composeClaimEmail(contextOf(saved, ALL_DOCS))
+    expect(composed.ok).toBe(true)
+    if (!composed.ok) return
+    expect(composed.email.body).toContain('Thông tin bổ sung:')
+    expect(composed.email.body).toContain(SUPPLEMENT_TEXT)
+    expect(composed.email.body).toContain(`- ${formFileName(saved.reason)}`)
+    expect(composed.email.body).not.toContain(`- ${docsFileName(saved.reason)}`)
+  })
+
+  it('claim-submission.supplement.nothing-new: no new photo and blank text stores nothing and reports build.noNewPhotos', async () => {
+    const db = freshDb()
+    await seedBuild(db, {
+      status: 'need_info',
+      lastSubmittedFileIds: ['f-inv', 'f-bd', 'f-rx'],
+      supplementText: '  \n ',
+    })
+    const claimRow = (await db.claims.get(CLAIM)) as Claim
+    const filesBefore = await db.files.count()
+
+    const outcome = await buildClaimFiles(db, contextOf(claimRow, ALL_DOCS), buildOptions())
+    expect(outcome).toEqual({ ok: false, error: 'build.noNewPhotos' })
+    expect(attachments.buildAttachments).not.toHaveBeenCalled()
+    expect((await db.claims.get(CLAIM))?.bundleFileIds).toEqual([])
+    expect(await db.files.count()).toBe(filesBefore)
+  })
+
+  it('claim-submission.supplement.bundle: a need_info claim with one new photo builds the claim form and the new photo only', async () => {
+    const db = freshDb()
+    await seedBuild(db, { status: 'need_info', lastSubmittedFileIds: ['f-inv', 'f-bd'], supplementText: null })
+    const claimRow = (await db.claims.get(CLAIM)) as Claim
+
+    const outcome = await buildClaimFiles(db, contextOf(claimRow, ALL_DOCS), buildOptions())
+    expect(outcome).toEqual({ ok: true })
+    expect(attachments.buildAttachments).toHaveBeenCalledTimes(1)
+    const [input] = vi.mocked(attachments.buildAttachments).mock.calls[0]
+    expect(input.items.map((item) => item.id)).toEqual(['f-rx'])
+
+    const saved = (await db.claims.get(CLAIM)) as Claim
+    expect(saved.bundleFileIds).toHaveLength(2)
+    const files = await loadBundleFiles(db, saved)
+    expect(files?.map((f) => f.name)).toEqual([formFileName(claimRow.reason), docsFileName(claimRow.reason)])
+  })
+
+  it('claim-tracking.reapply.send: a reopened draft builds every document and the email carries the explanation', async () => {
+    const db = freshDb()
+    await seedBuild(db, {
+      status: 'draft',
+      submittedAt: 5,
+      lastSubmittedFileIds: ['f-inv', 'f-bd', 'f-rx'],
+      supplementText: 'Đã bổ sung chỉ định',
+    })
+    const claimRow = (await db.claims.get(CLAIM)) as Claim
+
+    const outcome = await buildClaimFiles(db, contextOf(claimRow, ALL_DOCS), buildOptions())
+    expect(outcome).toEqual({ ok: true })
+    const [input] = vi.mocked(attachments.buildAttachments).mock.calls[0]
+    expect(input.items.map((item) => item.id)).toEqual(['f-inv', 'f-bd', 'f-rx'])
+
+    const saved = (await db.claims.get(CLAIM)) as Claim
+    expect(saved.status).toBe('ready')
+    const composed = composeClaimEmail(contextOf(saved, ALL_DOCS))
+    expect(composed.ok).toBe(true)
+    if (!composed.ok) return
+    expect(composed.email.subject.startsWith('[Nộp lại] HS YCBT – ')).toBe(true)
+    expect(composed.email.body).toContain('Thông tin bổ sung:')
+    expect(composed.email.body).toContain('Đã bổ sung chỉ định')
+    expect(composed.email.body).toContain(`- ${docsFileName(saved.reason)}`)
   })
 })

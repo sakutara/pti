@@ -246,7 +246,7 @@ export function composeClaimEmail(ctx: EmailContext): ComposeResult {
     claim: ctx.claim,
     person: ctx.patient,
     holder: ctx.holder,
-    fileNames: [formFileName(ctx.claim.reason), docsFileName(ctx.claim.reason)],
+    fileNames: bundleFileNames(ctx.claim.reason, ctx.claim.bundleFileIds.length),
     invoices,
   })
 }
@@ -268,13 +268,13 @@ export interface BundleFile {
  * example a file was removed). Reads from the database, so the send step works after a reload and offline.
  */
 export async function loadBundleFiles(db: AppDB, claim: Pick<Claim, 'bundleFileIds' | 'reason'>): Promise<BundleFile[] | null> {
-  if (claim.bundleFileIds.length !== 2) return null
+  const count = claim.bundleFileIds.length
+  if (count < 1 || count > 2) return null
   const records = await Promise.all(claim.bundleFileIds.map((id) => getStoredFile(db, id)))
-  const [form, attachments] = records
-  if (!form || !attachments) return null
-  const names = [formFileName(claim.reason), docsFileName(claim.reason)]
+  const names = bundleFileNames(claim.reason, count)
   const out: BundleFile[] = []
-  for (const [index, record] of [form, attachments].entries()) {
+  for (const [index, record] of records.entries()) {
+    if (!record) return null
     out.push({
       name: names[index],
       mime: 'application/pdf',
@@ -283,6 +283,11 @@ export async function loadBundleFiles(db: AppDB, claim: Pick<Claim, 'bundleFileI
     })
   }
   return out
+}
+
+/** The bundle's file names in bundle order, form first: one name for a form-only bundle, two with the documents. */
+function bundleFileNames(reason: string, count: number): string[] {
+  return [formFileName(reason), docsFileName(reason)].slice(0, count)
 }
 
 /** Records that the user sent the mail themselves (mailto). Only this call marks a mailto claim submitted. */
@@ -330,8 +335,9 @@ function checklistOrder(applicable: Requirement[], documents: DocumentRecord[]):
 
 /**
  * Builds the claim form and the attachment PDF and stores them as the claim's bundle. A draft becomes ready. A
- * need_info claim gets a supplement: only the photos not sent with the last submission. Nothing is stored when the
- * bundle is too large. Runs only from the user's tap on the build action.
+ * need_info claim gets a supplement: only the photos not sent with the last submission. With no new photo but supplement
+ * text, the bundle is the claim form alone. Nothing is stored when the bundle is too large. Runs only from the user's
+ * tap on the build action.
  */
 export async function buildClaimFiles(db: AppDB, ctx: ClaimContext, options: BuildOptions = {}): Promise<BuildOutcome> {
   const r = readiness(ctx)
@@ -354,22 +360,30 @@ export async function buildClaimFiles(db: AppDB, ctx: ClaimContext, options: Bui
       })
     }
   }
-  if (items.length === 0) return { ok: false, error: supplement ? 'build.noNewPhotos' : 'build.notReady' }
+  // A supplement with text but no new photo is built as the claim form alone; blank text counts as none.
+  const text = (ctx.claim.supplementText ?? '').trim()
+  if (items.length === 0 && (!supplement || text === '')) {
+    return { ok: false, error: supplement ? 'build.noNewPhotos' : 'build.notReady' }
+  }
 
   const [forms, attachments] = await Promise.all([import('../lib/claim-form-pdf'), import('../lib/attachments-pdf')])
   const assets = await (options.loadAssets ?? forms.loadFormAssets)()
   const form = await forms.renderClaimForm(r.form, assets)
-  const built = await attachments.buildAttachments(
-    { form, items },
-    {
-      maxBytes: ctx.administrator.maxAttachmentBytes,
-      labelFont: assets.regularFont,
-      encode: options.encode ?? attachments.browserEncodeJpeg,
-    },
-  )
-  if ('tooLarge' in built) return { ok: false, error: 'build.tooLarge', tooLarge: built.tooLarge }
+  let parts: Uint8Array[] = [form]
+  if (items.length > 0) {
+    const built = await attachments.buildAttachments(
+      { form, items },
+      {
+        maxBytes: ctx.administrator.maxAttachmentBytes,
+        labelFont: assets.regularFont,
+        encode: options.encode ?? attachments.browserEncodeJpeg,
+      },
+    )
+    if ('tooLarge' in built) return { ok: false, error: 'build.tooLarge', tooLarge: built.tooLarge }
+    parts = [built.files.form, built.files.document]
+  }
 
-  const stored = await storeClaimBundle(db, ctx.claim.id, [{ bytes: built.files.form }, { bytes: built.files.document }])
+  const stored = await storeClaimBundle(db, ctx.claim.id, parts.map((bytes) => ({ bytes })))
   if (!stored.ok) return { ok: false, error: 'build.storeFailed' }
   if (ctx.claim.status === 'draft') {
     const moved = await setStatus(db, ctx.claim.id, 'ready', {}, { note: '' })
