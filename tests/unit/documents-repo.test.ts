@@ -3,6 +3,7 @@ import Dexie from 'dexie'
 import { Blob as NodeBlob } from 'node:buffer'
 import { AppDB } from '../../src/db/db'
 import type { DocumentRecord } from '../../src/domain/document-types'
+import type { Claim } from '../../src/domain/claim-types'
 import type { Downscale } from '../../src/data/files-repo'
 import {
   addFiles,
@@ -817,5 +818,175 @@ describe('document-ocr.queue.failure: status helpers for the reading queue', () 
     await db.documents.update(third.id, { createdAt: first.createdAt + 10 })
     await db.documents.update(first.id, { createdAt: first.createdAt })
     expect((await listPendingOcr(db)).map((d) => d.id)).toEqual([first.id, third.id])
+  })
+})
+
+/** A claim (status as given) whose invoice 'inv-1' is attached, with two built bundle files. */
+async function claimWithBuiltBundle(db: AppDB, status: Claim['status'], bundleFileIds = ['bundle-1', 'bundle-2']): Promise<Claim> {
+  const claim: Claim = {
+    id: 'claim-1',
+    personId: PERSON,
+    type: 'outpatient',
+    status,
+    treatmentDate: '2026-11-20',
+    facilityId: null,
+    facilityName: 'Bệnh viện',
+    reason: 'Viêm họng',
+    originalsSubmittedAt: null,
+    daysOff: 0,
+    admissionDate: null,
+    dischargeDate: null,
+    bank: null,
+    notApplicable: [],
+    diagnosis: 'J06.9',
+    flags: {},
+    totalClaimed: 300000,
+    approvedAmount: null,
+    rejectionReason: null,
+    supplementText: null,
+    submittedAt: 1,
+    bundleFileIds,
+    wizardStep: 5,
+    sentVia: null,
+    gmailThreadId: null,
+    lastSubmittedFileIds: [],
+    updatedAt: 1,
+    deleted: 0,
+  }
+  await db.claims.put(claim)
+  await db.documents.put(claimedInvoice('inv-1'))
+  for (const id of bundleFileIds) {
+    await db.files.put({
+      id,
+      ownerType: 'claim',
+      ownerId: claim.id,
+      kind: 'bundle',
+      mime: 'application/pdf',
+      blob: new NodeBlob(['x'], { type: 'application/pdf' }) as unknown as Blob,
+      bytes: 1,
+      sha256: 'abc',
+      createdAt: 1,
+      updatedAt: 1,
+      deleted: 0,
+    })
+  }
+  await db.outbox.clear()
+  return claim
+}
+
+/** A live invoice of claim-1 with a confirmed manual amount of 300000 and a finished reading. */
+function claimedInvoice(id: string, overrides: Partial<DocumentRecord> = {}): DocumentRecord {
+  return {
+    id,
+    personId: PERSON,
+    claimId: 'claim-1',
+    category: 'invoice',
+    fileIds: [],
+    docDate: '2026-11-20',
+    amount: 300000,
+    amountSource: 'manual',
+    amountConfirmed: true,
+    ocrStatus: 'done',
+    ocrText: 'Tổng 300000',
+    ocrCandidates: [],
+    lowResolution: false,
+    createdAt: 1,
+    updatedAt: 1,
+    deleted: 0,
+    ...overrides,
+  }
+}
+
+async function claimUpserts(db: AppDB) {
+  return (await db.outbox.toArray()).filter((op) => op.type === 'claim.upsert')
+}
+
+describe('claim-submission.supplement: a changed claimed document makes the built files stale', () => {
+  it('claim-submission.supplement.stale-after-edit: changing the amount of an invoice of a need_info claim clears its built files in one claim.upsert', async () => {
+    const db = freshDb()
+    await claimWithBuiltBundle(db, 'need_info')
+
+    unwrap(await updateDocument(db, 'inv-1', { amount: 450000 }))
+    expect(await db.claims.get('claim-1')).toMatchObject({ bundleFileIds: [], totalClaimed: 450000 })
+    expect((await db.files.get('bundle-1'))?.deleted).toBe(1)
+    expect((await db.files.get('bundle-2'))?.deleted).toBe(1)
+    expect(await claimUpserts(db)).toEqual([
+      expect.objectContaining({ payload: expect.objectContaining({ bundleFileIds: [], totalClaimed: 450000 }) }),
+    ])
+    expect((await outboxTypes(db)).filter((type) => type === 'file.delete')).toHaveLength(2)
+  })
+
+  it('claim-submission.supplement.stale-after-edit: confirming the amount of an invoice of a need_info claim clears its built files', async () => {
+    const db = freshDb()
+    await claimWithBuiltBundle(db, 'need_info')
+    await db.documents.put(claimedInvoice('inv-1', { amountConfirmed: false, amountSource: 'ocr' }))
+
+    unwrap(await confirmAmount(db, 'inv-1'))
+    expect(await db.claims.get('claim-1')).toMatchObject({ bundleFileIds: [] })
+    expect((await db.files.get('bundle-1'))?.deleted).toBe(1)
+    expect(await claimUpserts(db)).toHaveLength(1)
+  })
+
+  it('claim-submission.supplement.stale-after-edit: applying a new reading to an invoice of a need_info claim clears its built files', async () => {
+    const db = freshDb()
+    await claimWithBuiltBundle(db, 'need_info')
+    await db.documents.put(claimedInvoice('inv-1', { ocrStatus: 'pending', ocrText: null }))
+
+    unwrap(await applyOcrResult(db, 'inv-1', { text: 'Tổng 300000', candidates: [], date: null }))
+    expect(await db.claims.get('claim-1')).toMatchObject({ bundleFileIds: [] })
+    expect((await db.files.get('bundle-2'))?.deleted).toBe(1)
+    expect(await claimUpserts(db)).toHaveLength(1)
+  })
+
+  it('claim-submission.supplement.stale-after-edit: repeating the stored values of an invoice of a need_info claim keeps the files', async () => {
+    const db = freshDb()
+    await claimWithBuiltBundle(db, 'need_info')
+
+    unwrap(await updateDocument(db, 'inv-1', { category: 'invoice', amount: 300000, docDate: '2026-11-20' }))
+    expect(await db.claims.get('claim-1')).toMatchObject({ bundleFileIds: ['bundle-1', 'bundle-2'] })
+    expect((await db.files.get('bundle-1'))?.deleted).toBe(0)
+    expect(await outboxTypes(db)).not.toContain('claim.upsert')
+    expect(await outboxTypes(db)).not.toContain('file.delete')
+  })
+
+  it('claim-submission.supplement.stale-after-edit: confirming an already confirmed amount keeps the files', async () => {
+    const db = freshDb()
+    await claimWithBuiltBundle(db, 'need_info')
+
+    unwrap(await confirmAmount(db, 'inv-1'))
+    expect(await db.claims.get('claim-1')).toMatchObject({ bundleFileIds: ['bundle-1', 'bundle-2'] })
+    expect((await db.files.get('bundle-1'))?.deleted).toBe(0)
+    expect(await outboxTypes(db)).not.toContain('claim.upsert')
+  })
+
+  it('claim-submission.supplement.stale-after-edit: a reading that changes nothing keeps the files', async () => {
+    const db = freshDb()
+    await claimWithBuiltBundle(db, 'need_info')
+
+    unwrap(await applyOcrResult(db, 'inv-1', { text: 'Tổng 300000', candidates: [], date: null }))
+    expect(await db.claims.get('claim-1')).toMatchObject({ bundleFileIds: ['bundle-1', 'bundle-2'] })
+    expect((await db.files.get('bundle-1'))?.deleted).toBe(0)
+    expect(await outboxTypes(db)).not.toContain('claim.upsert')
+  })
+
+  it('claim-submission.supplement.stale-after-edit: a changed invoice of a submitted claim keeps the files and only recomputes the total', async () => {
+    const db = freshDb()
+    await claimWithBuiltBundle(db, 'submitted')
+
+    unwrap(await updateDocument(db, 'inv-1', { amount: 450000 }))
+    expect(await db.claims.get('claim-1')).toMatchObject({ bundleFileIds: ['bundle-1', 'bundle-2'], totalClaimed: 450000 })
+    expect((await db.files.get('bundle-1'))?.deleted).toBe(0)
+    expect(await claimUpserts(db)).toHaveLength(1)
+    expect(await outboxTypes(db)).not.toContain('file.delete')
+  })
+
+  it('claim-submission.supplement.stale-after-edit: a changed invoice of a need_info claim with no built files only recomputes the total', async () => {
+    const db = freshDb()
+    await claimWithBuiltBundle(db, 'need_info', [])
+
+    unwrap(await updateDocument(db, 'inv-1', { amount: 450000 }))
+    expect(await db.claims.get('claim-1')).toMatchObject({ bundleFileIds: [], totalClaimed: 450000 })
+    expect(await claimUpserts(db)).toHaveLength(1)
+    expect(await outboxTypes(db)).not.toContain('file.delete')
   })
 })

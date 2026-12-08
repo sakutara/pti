@@ -9,8 +9,9 @@ import { todayIso } from '../lib/dates'
 import { extractTotal } from '../domain/receipt-amount'
 import { extractDate } from '../domain/receipt-date'
 import { classifyDocument } from '../domain/doc-classify'
-import type { Downscale } from './files-repo'
-import { recomputeClaimTotal } from './claim-totals'
+import { discardBundle, type Downscale } from './files-repo'
+import { claimTotal, recomputeClaimTotal } from './claim-totals'
+import type { Claim } from '../domain/claim-types'
 
 /** Stored page images: longest edge at most 2400 px, JPEG quality 0.85 (colour kept). */
 export const PAGE_MAX_EDGE = 2400
@@ -308,6 +309,32 @@ async function liveDoc(db: AppDB, id: string): Promise<DocumentRecord | undefine
   return doc && doc.deleted === 0 ? doc : undefined
 }
 
+/** True when a document differs from its stored form in any field but the update time. */
+function documentChanged(before: DocumentRecord, after: DocumentRecord): boolean {
+  return (Object.keys(after) as (keyof DocumentRecord)[]).some(
+    (key) => key !== 'updatedAt' && JSON.stringify(before[key]) !== JSON.stringify(after[key]),
+  )
+}
+
+/**
+ * After a claimed document changed, inside the same transaction. A need_info claim with built files discards them
+ * (design Decision 5) and writes the claim once (bundleFileIds []) with the recomputed total; in every other case
+ * only the claim's total is recomputed.
+ */
+async function afterClaimedDocumentChanged(db: AppDB, doc: DocumentRecord, changed: boolean, t: number): Promise<void> {
+  if (doc.claimId === null) return
+  const claim = await db.claims.get(doc.claimId)
+  if (!changed || !claim || claim.deleted === 1 || claim.status !== 'need_info' || claim.bundleFileIds.length === 0) {
+    await recomputeClaimTotal(db, doc.claimId)
+    return
+  }
+  const cleared = await discardBundle(db, claim, t)
+  const totalClaimed = claimTotal(await db.documents.where('claimId').equals(claim.id).toArray())
+  const next: Claim = { ...cleared, totalClaimed }
+  await db.claims.put(next)
+  await enqueue(db, { type: 'claim.upsert', entity: 'claim', entityId: claim.id, payload: next })
+}
+
 /** Applies the user's edits. Amounts entered here are manual and confirmed at once. */
 export async function updateDocument(db: AppDB, id: string, patch: DocumentPatch): Promise<DocResult> {
   const errors: Record<string, string> = {}
@@ -319,7 +346,7 @@ export async function updateDocument(db: AppDB, id: string, patch: DocumentPatch
   }
   if (Object.keys(errors).length > 0) return { ok: false, errors }
 
-  return db.transaction('rw', db.documents, db.outbox, db.claims, async () => {
+  return db.transaction('rw', db.files, db.documents, db.outbox, db.claims, async () => {
     const doc = await liveDoc(db, id)
     if (!doc) return { ok: false, errors: notFound }
 
@@ -344,7 +371,7 @@ export async function updateDocument(db: AppDB, id: string, patch: DocumentPatch
 
     await db.documents.put(next)
     await enqueue(db, { type: 'document.upsert', entity: 'document', entityId: id, payload: next })
-    if (next.claimId !== null) await recomputeClaimTotal(db, next.claimId)
+    await afterClaimedDocumentChanged(db, next, documentChanged(doc, next), t)
     return { ok: true, document: next }
   })
 }
@@ -354,7 +381,7 @@ export async function updateDocument(db: AppDB, id: string, patch: DocumentPatch
  * A picked candidate is stored with amountSource "ocr".
  */
 export async function confirmAmount(db: AppDB, id: string, amount?: number): Promise<DocResult> {
-  return db.transaction('rw', db.documents, db.outbox, db.claims, async () => {
+  return db.transaction('rw', db.files, db.documents, db.outbox, db.claims, async () => {
     const doc = await liveDoc(db, id)
     if (!doc) return { ok: false, errors: notFound }
 
@@ -373,7 +400,7 @@ export async function confirmAmount(db: AppDB, id: string, amount?: number): Pro
 
     await db.documents.put(next)
     await enqueue(db, { type: 'document.upsert', entity: 'document', entityId: id, payload: next })
-    if (next.claimId !== null) await recomputeClaimTotal(db, next.claimId)
+    await afterClaimedDocumentChanged(db, next, documentChanged(doc, next), t)
     return { ok: true, document: next }
   })
 }
@@ -383,7 +410,7 @@ export async function confirmAmount(db: AppDB, id: string, amount?: number): Pro
  * amount only while the amount is neither typed by the user nor confirmed; otherwise it is kept and the candidates are only listed.
  */
 export async function applyOcrResult(db: AppDB, id: string, result: OcrResult): Promise<DocResult> {
-  return db.transaction('rw', db.documents, db.outbox, db.claims, async () => {
+  return db.transaction('rw', db.files, db.documents, db.outbox, db.claims, async () => {
     const doc = await liveDoc(db, id)
     if (!doc) return { ok: false, errors: notFound }
 
@@ -406,7 +433,7 @@ export async function applyOcrResult(db: AppDB, id: string, result: OcrResult): 
 
     await db.documents.put(next)
     await enqueue(db, { type: 'document.upsert', entity: 'document', entityId: id, payload: next })
-    if (next.claimId !== null) await recomputeClaimTotal(db, next.claimId)
+    await afterClaimedDocumentChanged(db, next, documentChanged(doc, next), t)
     return { ok: true, document: next }
   })
 }
