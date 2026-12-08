@@ -52,7 +52,7 @@ hồ sơ và người được BH; Q6 `scan-first-claims` đã archive). Hợp �
 
 ## 2. Dữ liệu
 
-- [ ] 2.1 `undoOutcome`
+- [x] 2.1 `undoOutcome`
   - Scenarios: claim-tracking.correct.rejected-to-approved, claim-tracking.correct.restore-request, claim-tracking.correct.paid, claim-tracking.correct.offline, claim-tracking.correct.resync
   - Files: src/data/claims-repo.ts, tests/unit/claims-repo.test.ts
   - Test: npx vitest run tests/unit/claims-repo.test.ts
