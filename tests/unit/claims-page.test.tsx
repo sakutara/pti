@@ -324,6 +324,61 @@ describe('claim-tracking.status', () => {
     const ops = await db.outbox.toArray()
     expect(ops.map((op) => op.type)).toEqual(expect.arrayContaining(['claim.upsert', 'claimEvent.upsert']))
   })
+
+  it('claim-tracking.status.need-info-request: recording need_info with a note stores it as the rejection reason and the event note, and the detail shows it', async () => {
+    const sent = claimOf({ status: 'submitted', totalClaimed: 750000, submittedAt: at(2026, 11, 2) })
+    await db.claims.put(sent)
+    openDetail(sent.id)
+    render(<ClaimsPage today={TODAY} />)
+
+    expect(await screen.findByRole('combobox', { name: 'Kết quả' })).toHaveValue('need_info')
+    fireEvent.input(screen.getByRole('textbox', { name: 'Nội dung PTI yêu cầu bổ sung (không bắt buộc)' }), {
+      target: { value: 'Bổ sung giấy ra viện có dấu đỏ' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Lưu kết quả' }))
+
+    await vi.waitFor(async () => {
+      expect((await db.claims.get(sent.id))?.status).toBe('need_info')
+    })
+    const row = await db.claims.get(sent.id)
+    expect(row?.rejectionReason).toBe('Bổ sung giấy ra viện có dấu đỏ')
+    const events = await db.claimEvents.where('claimId').equals(sent.id).toArray()
+    expect(events).toHaveLength(1)
+    expect(events[0].status).toBe('need_info')
+    expect(events[0].note).toBe('Bổ sung giấy ra viện có dấu đỏ')
+
+    const box = within(await screen.findByRole('region', { name: 'PTI yêu cầu bổ sung' }))
+    expect(box.getByText('Bổ sung giấy ra viện có dấu đỏ')).toBeInTheDocument()
+  })
+
+  it('claim-tracking.status.need-info-request: a rejected claim shows its rejection reason box on the detail', async () => {
+    const rejected = claimOf({ status: 'rejected', totalClaimed: 750000, rejectionReason: 'Thiếu chỉ định xét nghiệm' })
+    await db.claims.put(rejected)
+    openDetail(rejected.id)
+    render(<ClaimsPage today={TODAY} />)
+
+    expect(await screen.findByRole('heading', { name: 'Lý do từ chối' })).toBeInTheDocument()
+    expect(screen.getByText('Thiếu chỉ định xét nghiệm')).toBeInTheDocument()
+  })
+
+  it('claim-tracking.status.need-info-empty: recording need_info with an empty note saves a null rejection reason and shows no request box', async () => {
+    const sent = claimOf({ status: 'submitted', totalClaimed: 750000, submittedAt: at(2026, 11, 2) })
+    await db.claims.put(sent)
+    openDetail(sent.id)
+    render(<ClaimsPage today={TODAY} />)
+
+    expect(await screen.findByRole('textbox', { name: 'Nội dung PTI yêu cầu bổ sung (không bắt buộc)' })).toHaveValue('')
+    fireEvent.click(screen.getByRole('button', { name: 'Lưu kết quả' }))
+
+    await vi.waitFor(async () => {
+      expect((await db.claims.get(sent.id))?.status).toBe('need_info')
+    })
+    const row = await db.claims.get(sent.id)
+    expect(row?.rejectionReason).toBeNull()
+    const events = await db.claimEvents.where('claimId').equals(sent.id).toArray()
+    expect(events[0].note).toBe('')
+    expect(screen.queryByRole('heading', { name: 'PTI yêu cầu bổ sung' })).toBeNull()
+  })
 })
 
 describe('claim-submission.gmail.open-thread', () => {

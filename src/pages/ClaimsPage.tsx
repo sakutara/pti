@@ -208,6 +208,9 @@ function ClaimDetail({ id, today, windows, persons }: ClaimDetailProps) {
   const canAddDocs = claim.status === 'need_info'
   const canDelete = claim.status === 'draft'
   const showOutcome = (OUTCOME_SHOWN as readonly string[]).includes(claim.status)
+  // The box names who wrote the reason: PTI's request (need_info) or the rejection (rejected). Hidden when there is none.
+  const reasonHeading =
+    claim.status === 'need_info' ? 'claim.detail.request' : claim.status === 'rejected' ? 'claim.detail.rejectReason' : null
 
   async function onDelete() {
     const result = await deleteDraft(db, id)
@@ -241,6 +244,15 @@ function ClaimDetail({ id, today, windows, persons }: ClaimDetailProps) {
           <p class="text-fluid-sm text-red-600 dark:text-red-400">{t('claim.originals.pending')}</p>
         )}
       </header>
+
+      {reasonHeading && claim.rejectionReason && (
+        <section aria-labelledby="claim-reason-title" class="flex flex-col gap-1 rounded-xl bg-surface-2 p-4">
+          <h3 id="claim-reason-title" class="text-fluid-sm font-semibold text-ink">
+            {t(reasonHeading)}
+          </h3>
+          <p class="whitespace-pre-line text-fluid-base text-ink">{claim.rejectionReason}</p>
+        </section>
+      )}
 
       <section aria-labelledby="claim-summary-title" class="flex flex-col gap-2">
         <h3 id="claim-summary-title" class="sr-only">

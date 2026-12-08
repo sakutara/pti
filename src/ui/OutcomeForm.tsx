@@ -40,6 +40,8 @@ export function OutcomeForm({ claim }: OutcomeFormProps) {
   const chosen: ClaimStatus = next ?? options[0]
   const needsAmount = chosen === 'approved' || chosen === 'partially_approved'
   const needsReason = chosen === 'partially_approved' || chosen === 'rejected'
+  // need_info takes an optional note: what PTI asked for. It is stored as the rejection reason and the event note.
+  const hasNote = needsReason || chosen === 'need_info'
 
   async function onSubmit(event: Event) {
     event.preventDefault()
@@ -52,11 +54,11 @@ export function OutcomeForm({ claim }: OutcomeFormProps) {
       const reason = reasonText.trim()
       const fields: StatusFields = {}
       if (needsAmount) fields.approvedAmount = amount
-      if (needsReason) fields.rejectionReason = reason === '' ? null : reason
+      if (hasNote) fields.rejectionReason = reason === '' ? null : reason
       const eventAmount = needsAmount ? amount : chosen === 'paid' ? claim.approvedAmount : null
 
       const result = await setStatus(db, claim.id, chosen, fields, {
-        note: needsReason ? reason : '',
+        note: hasNote ? reason : '',
         amount: eventAmount,
       })
       if (!result.ok) {
@@ -111,10 +113,10 @@ export function OutcomeForm({ claim }: OutcomeFormProps) {
         </div>
       )}
 
-      {needsReason && (
+      {hasNote && (
         <div class="flex flex-col gap-1">
           <label for="outcome-reason" class="text-fluid-sm text-ink-muted">
-            {t('claim.outcome.reason')}
+            {t(chosen === 'need_info' ? 'claim.outcome.request' : 'claim.outcome.reason')}
           </label>
           <textarea
             id="outcome-reason"
