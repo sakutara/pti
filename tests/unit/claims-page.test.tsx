@@ -4,6 +4,7 @@ import { join } from 'node:path'
 import { beforeEach, describe, expect, it, vi, afterAll } from 'vitest'
 import { createAccount } from '../../src/data/account-repo'
 import { accountState, loadAccount } from '../../src/data/account-state'
+import { listClaimEvents, setStatus } from '../../src/data/claims-repo'
 import { resetDatasetCache } from '../../src/data/datasets'
 import { db, newId, now } from '../../src/db/db'
 import type { Claim } from '../../src/domain/claim-types'
@@ -378,6 +379,86 @@ describe('claim-tracking.status', () => {
     const events = await db.claimEvents.where('claimId').equals(sent.id).toArray()
     expect(events[0].note).toBe('')
     expect(screen.queryByRole('heading', { name: 'PTI yêu cầu bổ sung' })).toBeNull()
+  })
+})
+
+describe('claim-tracking.correct: sửa kết quả', () => {
+  // A submitted claim whose outcome was recorded as rejected: the event trail is submitted, then rejected.
+  async function rejectedByMistake(): Promise<Claim> {
+    const ready = claimOf({ status: 'ready', totalClaimed: 750000 })
+    await db.claims.put(ready)
+    const sent = await setStatus(db, ready.id, 'submitted', {}, { note: '', amount: null })
+    if (!sent.ok) throw new Error('seed failed')
+    const result = await setStatus(db, ready.id, 'rejected', { rejectionReason: 'Thiếu chỉ định xét nghiệm' }, { note: 'Thiếu chỉ định xét nghiệm', amount: null })
+    if (!result.ok) throw new Error('seed failed')
+    return result.claim
+  }
+
+  it('claim-tracking.correct.rejected-to-approved: undo after confirmation returns to Đã gửi, then the outcome is recorded again as approved', async () => {
+    const rejected = await rejectedByMistake()
+    openDetail(rejected.id)
+    render(<ClaimsPage today={TODAY} />)
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Sửa kết quả' }))
+    const group = screen.getByRole('group', { name: 'Sửa kết quả' })
+    fireEvent.click(within(group).getByRole('button', { name: 'Hoàn tác' }))
+
+    await vi.waitFor(async () => {
+      expect((await db.claims.get(rejected.id))?.status).toBe('submitted')
+    })
+    expect((await db.claims.get(rejected.id))?.rejectionReason).toBeNull()
+    expect(await screen.findByRole('combobox', { name: 'Kết quả' })).toHaveFocus()
+
+    fireEvent.change(screen.getByRole('combobox', { name: 'Kết quả' }), { target: { value: 'approved' } })
+    fireEvent.input(screen.getByRole('textbox', { name: 'Số tiền được duyệt' }), { target: { value: '750000' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Lưu kết quả' }))
+
+    await vi.waitFor(async () => {
+      expect((await db.claims.get(rejected.id))?.status).toBe('approved')
+    })
+    const row = await db.claims.get(rejected.id)
+    expect(row?.approvedAmount).toBe(750000)
+    expect(row?.rejectionReason).toBeNull()
+    const live = await listClaimEvents(db, rejected.id)
+    expect(live.map((e) => e.status)).toEqual(['submitted', 'approved'])
+  })
+
+  it('claim-tracking.correct.not-submission: a submitted claim offers no Sửa kết quả action', async () => {
+    const sent = claimOf({ status: 'submitted', totalClaimed: 750000, submittedAt: at(2026, 11, 2) })
+    await db.claims.put(sent)
+    openDetail(sent.id)
+    render(<ClaimsPage today={TODAY} />)
+
+    expect(await screen.findByRole('combobox', { name: 'Kết quả' })).toHaveValue('need_info')
+    expect(screen.queryByRole('button', { name: 'Sửa kết quả' })).toBeNull()
+  })
+
+  it('claim-tracking.correct.not-submission: a rejected claim with no recorded outcome trail offers no undo', async () => {
+    const rejected = claimOf({ status: 'rejected', totalClaimed: 750000, rejectionReason: 'Thiếu chỉ định xét nghiệm' })
+    await db.claims.put(rejected)
+    openDetail(rejected.id)
+    render(<ClaimsPage today={TODAY} />)
+
+    expect(await screen.findByRole('heading', { name: 'Lý do từ chối' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Sửa kết quả' })).toBeNull()
+  })
+
+  it('claim-tracking.correct.confirm: Hủy writes nothing, keeps the claim rejected and returns focus to Sửa kết quả', async () => {
+    const rejected = await rejectedByMistake()
+    openDetail(rejected.id)
+    render(<ClaimsPage today={TODAY} />)
+
+    const action = await screen.findByRole('button', { name: 'Sửa kết quả' })
+    fireEvent.click(action)
+    const group = screen.getByRole('group', { name: 'Sửa kết quả' })
+    expect(within(group).getByRole('button', { name: 'Hoàn tác' })).toHaveFocus()
+    fireEvent.click(within(group).getByRole('button', { name: 'Hủy' }))
+
+    expect(screen.queryByRole('group', { name: 'Sửa kết quả' })).toBeNull()
+    expect(action).toHaveFocus()
+    expect((await db.claims.get(rejected.id))?.status).toBe('rejected')
+    const live = await listClaimEvents(db, rejected.id)
+    expect(live.map((e) => e.status)).toEqual(['submitted', 'rejected'])
   })
 })
 
