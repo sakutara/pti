@@ -388,6 +388,7 @@ test.describe('claim-tracking.correct: a wrongly recorded outcome is corrected',
       await expectTouchTarget(confirm.getByRole('button', { name: 'Hủy', exact: true }))
       await shoot('undo-confirm')
       if (viewport === 'wide') {
+        await page.getByRole('button', { name: 'Bị từ chối', exact: true }).click()
         await expect(page.getByRole('link', { name: /Nguyễn Văn A · Ngoại trú/ })).toBeVisible()
       }
     })
