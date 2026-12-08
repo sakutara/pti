@@ -17,7 +17,7 @@ Quy ước chung cho mọi task:
   - UI: W1–W7 (mọi câu chữ trong ngoặc kép)
   - Done when: có key cho chip "Đang hoạt động"/"Bị từ chối", "Đã lưu trữ", lưu trữ/xóa hồ sơ và câu xác nhận, trình xem, xác nhận gỡ, hộp dọn, dòng lần dọn, bộ chọn trang PDF, `error.claimArchived`, `error.claimNotCompleted`; chưa xóa key cũ
 
-- [ ] 1.2 `isCompleted` và hai trường lưu trữ của `Claim`
+- [x] 1.2 `isCompleted` và hai trường lưu trữ của `Claim`
   - Scenarios: claim-tracking.archive.not-completed, claim-tracking.delete-completed.not-completed
   - Files: src/domain/claim-status.ts, src/domain/claim-types.ts, src/data/claims-repo.ts, tests/unit/claim-status.test.ts
   - Test: npx vitest run tests/unit/claim-status.test.ts
