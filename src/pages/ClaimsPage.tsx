@@ -10,6 +10,7 @@ import {
   reopenClaim,
   type StatusGroup,
 } from '../data/claims-repo'
+import { getStoredFile } from '../data/files-repo'
 import { listPersons } from '../data/persons-repo'
 import { threadUrl } from '../data/send-claim'
 import { db } from '../db/db'
@@ -31,11 +32,30 @@ import { OutcomeUndo } from '../ui/OutcomeUndo'
 import { Timeline } from '../ui/Timeline'
 import { documentName, useLive } from '../ui/DocumentCard'
 
-const GROUPS: readonly StatusGroup[] = ['drafting', 'inProgress', 'done']
+const GROUPS: readonly StatusGroup[] = ['active', 'drafting', 'inProgress', 'rejected', 'done']
 const OUTCOME_SHOWN = ['submitted', 'need_info', 'approved', 'partially_approved', 'rejected', 'paid'] as const
 
 const CHIP =
-  'min-h-11 rounded-xl px-3 text-fluid-sm font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent bg-surface-2 text-ink aria-pressed:bg-accent aria-pressed:text-surface'
+  'min-h-11 select-none rounded-xl px-3 text-fluid-sm font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent bg-surface-2 text-ink aria-pressed:bg-accent aria-pressed:text-surface'
+
+/** Size of the stored files behind a claim's documents, in bytes. */
+async function claimFileBytes(claimId: string): Promise<number> {
+  const docs = await listClaimDocuments(db, claimId)
+  let total = 0
+  for (const doc of docs) {
+    for (const fileId of doc.fileIds) {
+      const file = await getStoredFile(db, fileId)
+      if (file) total += file.bytes
+    }
+  }
+  return total
+}
+
+/** Size for people: MB from 1 MB up (decimal comma), KB below. */
+function formatSize(bytes: number): string {
+  const mb = bytes / (1024 * 1024)
+  return mb >= 1 ? `${mb.toFixed(1).replace('.', ',')} MB` : `${Math.round(bytes / 1024)} KB`
+}
 
 const LINK =
   'inline-flex min-h-11 items-center justify-center gap-2 rounded-xl bg-surface-2 px-4 text-fluid-base font-medium text-ink hover:brightness-95 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent'
@@ -76,14 +96,15 @@ export function ClaimsPage({ today }: ClaimsPageProps = {}) {
   const id = route.value.params.id ?? null
   const state = accountState.value
   const account = state.status === 'ready' ? state.account : null
-  const [group, setGroup] = useState<StatusGroup | null>(null)
+  const [group, setGroup] = useState<StatusGroup>('active')
   const [personId, setPersonId] = useState('')
 
   const persons = useLive<Person[]>(() => (account ? listPersons(db, account.id) : Promise.resolve([])), [account?.id])
   const claims = useLive<Claim[]>(
-    () => listClaims(db, { group: group ?? undefined, personId: personId || undefined }),
+    () => listClaims(db, { group, personId: personId || undefined }),
     [group, personId],
   )
+  const everyClaim = useLive<Claim[]>(() => listClaims(db), [])
   const windows = useReplyWindows(account?.administrator)
 
   const personName = (pid: string) => persons?.find((p) => p.id === pid)?.fullName ?? ''
@@ -97,14 +118,6 @@ export function ClaimsPage({ today }: ClaimsPageProps = {}) {
         </div>
 
         <div role="group" aria-label={t('claim.list.groupLabel')} class="flex flex-wrap gap-2">
-          <button
-            type="button"
-            aria-pressed={group === null}
-            class={CHIP}
-            onClick={() => setGroup(null)}
-          >
-            {t('claim.list.filterAll')}
-          </button>
           {GROUPS.map((g) => (
             <button key={g} type="button" aria-pressed={group === g} class={CHIP} onClick={() => setGroup(g)}>
               {t(`claim.group.${g}`)}
@@ -134,7 +147,9 @@ export function ClaimsPage({ today }: ClaimsPageProps = {}) {
         )}
 
         {claims !== undefined && claims.length === 0 && (
-          <p class="text-fluid-sm text-ink-muted">{t(group === null && personId === '' ? 'claim.empty' : 'claim.list.empty')}</p>
+          <p class="text-fluid-sm text-ink-muted">
+            {t(everyClaim?.length === 0 && group === 'active' && personId === '' ? 'claim.empty' : 'claim.list.empty')}
+          </p>
         )}
 
         <ul class="flex flex-col gap-2">
@@ -145,7 +160,7 @@ export function ClaimsPage({ today }: ClaimsPageProps = {}) {
                 <a
                   href={`#/claims/${claim.id}`}
                   aria-current={claim.id === id ? 'true' : undefined}
-                  class="flex min-h-11 flex-col gap-1 rounded-xl bg-surface-2 p-3 text-ink hover:brightness-95 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent aria-[current=true]:ring-2 aria-[current=true]:ring-accent"
+                  class="flex min-h-11 select-none flex-col gap-1 rounded-xl bg-surface-2 p-3 text-ink hover:brightness-95 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent aria-[current=true]:ring-2 aria-[current=true]:ring-accent"
                 >
                   <span class="text-fluid-base font-medium">
                     {personName(claim.personId)} · {t(`claim.type.${claim.type}`)}
@@ -161,6 +176,9 @@ export function ClaimsPage({ today }: ClaimsPageProps = {}) {
                   )}
                   {claim.status === 'submitted' && awaitingOriginals(claim) && (
                     <span class="text-fluid-sm text-red-600 dark:text-red-400">{t('claim.originals.pending')}</span>
+                  )}
+                  {claim.archivedAt !== null && (
+                    <span class="text-fluid-sm text-ink-muted select-none">{t('claim.archived.label')}</span>
                   )}
                 </a>
               </li>
@@ -201,6 +219,7 @@ function ClaimDetail({ id, today, windows, persons }: ClaimDetailProps) {
   )
   const events = useLive<ClaimEvent[]>(() => listClaimEvents(db, id), [id])
   const documents = useLive<DocumentRecord[]>(() => listClaimDocuments(db, id), [id])
+  const fileBytes = useLive<number>(() => claimFileBytes(id), [id])
 
   if (loaded === undefined || loaded.id !== id) return <p class="text-fluid-base text-ink-muted">{t('common.loading')}</p>
   const claim = loaded.claim
@@ -339,7 +358,13 @@ function ClaimDetail({ id, today, windows, persons }: ClaimDetailProps) {
       )}
       {canDelete && confirming && (
         <div role="group" aria-label={t('claim.list.delete')} class="flex flex-col gap-2 rounded-xl bg-surface-2 p-4">
-          <p class="text-fluid-sm text-ink">{t('claim.list.deleteConfirm')}</p>
+          <p class="text-fluid-sm text-ink">
+            {documents && documents.length > 0 && fileBytes !== undefined
+              ? t('claim.list.deleteDraftWithDocs', { count: documents.length, size: formatSize(fileBytes) })
+              : documents && documents.length === 0
+                ? t('claim.list.deleteDraftNoDocs')
+                : null}
+          </p>
           <div class="flex flex-wrap gap-2">
             <IconButton icon="trash" label={t('claim.list.deleteYes')} showLabel variant="danger" onClick={() => void onDelete()} />
             <IconButton icon="close" label={t('common.cancel')} showLabel onClick={() => setConfirming(false)} />
