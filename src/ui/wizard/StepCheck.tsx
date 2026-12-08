@@ -20,10 +20,14 @@ import { StepType } from './StepType'
 export interface StepCheckProps {
   /** The claim with the pending answers applied. */
   claim: Claim
-  /** Type and treatment: full access only. */
+  /** The claim type: full access only. A supplement keeps the type as it was sent. */
+  typeEditable: boolean
+  /** The treatment fields: full access, or supplement access on a claim that needs information. */
   fieldsEditable: boolean
-  /** Pages, invoices and documents: full access, or documents access on a claim that needs information. */
+  /** Pages, invoices and documents: full access, or supplement access on a claim that needs information. */
   documentsEditable: boolean
+  /** The "read again" button fills the fields from the pages: full access only, it would overwrite what the user typed. */
+  canReread: boolean
   account: Account
   administrator: AdministratorConfig
   requirements: ClaimRequirements
@@ -51,8 +55,10 @@ function focusSection(sectionId: string) {
  */
 export function StepCheck({
   claim,
+  typeEditable,
   fieldsEditable,
   documentsEditable,
+  canReread,
   account,
   administrator,
   requirements,
@@ -67,8 +73,9 @@ export function StepCheck({
 }: StepCheckProps) {
   const [busy, setBusy] = useState(false)
 
-  /** Fills the claim again from its pages; the fields it finds replace the current answers. */
+  /** Fills the claim again from its pages; the fields it finds replace the current answers. Full access only. */
   async function reread() {
+    if (!canReread) return
     setBusy(true)
     try {
       await onBeforeEdit()
@@ -85,10 +92,11 @@ export function StepCheck({
         <StepType
           memberType={person?.memberType ?? null}
           value={claim.type}
-          readOnly={!fieldsEditable}
+          readOnly={!typeEditable}
           hotline={administrator.hotline}
           onSelect={(type) => onChange({ type })}
         />
+        {fieldsEditable && !typeEditable && <p class="mt-2 text-fluid-sm text-ink-muted">{t('claim.supplement.typeLocked')}</p>}
       </section>
       <section id="claim-section-treatment">
         <StepTreatment claim={claim} facilities={facilities} readOnly={!fieldsEditable} onChange={onChange} />
@@ -101,7 +109,7 @@ export function StepCheck({
           {t('claim.pages.title')}
         </h2>
         <ClaimPages claimId={claim.id} readOnly={!documentsEditable} allowCategory onBeforeEdit={onBeforeEdit} />
-        {documentsEditable && (
+        {canReread && documentsEditable && (
           <div>
             <IconButton
               icon="ocr-run"
