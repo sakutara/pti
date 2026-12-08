@@ -1,4 +1,7 @@
+import { signal } from '@preact/signals'
 import type { AppDB } from '../db/db'
+import { purgeFiles } from './files-repo'
+import { enqueue } from '../sync/outbox'
 import type { DocumentRecord } from '../domain/document-types'
 import type { Claim } from '../domain/claim-types'
 import type { Person, StoredFile } from '../domain/types'
@@ -69,4 +72,109 @@ function liveFileReferences(claims: Claim[], persons: Person[]): Set<string> {
     if (person.cardBackFileId) refs.add(person.cardBackFileId)
   }
   return refs
+}
+
+export const CONSENT_KEY = 'cleanup.consent'
+export const LAST_CLEANUP_KEY = 'cleanup.last'
+
+export interface CleanupLog {
+  at: number
+  count: number
+}
+
+/** Documents the last cleanup that deleted something removed; null until one has. Set after each such run. */
+export const cleanupRemoved = signal<number | null>(null)
+
+export interface CleanupDeps {
+  /** Runs before each document's delete transaction starts (test hook for the recheck). */
+  beforeEach?(documentId: string): Promise<void> | void
+}
+
+/** Stores this device's consent. Only the "Xóa ngay" button may call it. Device-only: never in a backup. */
+export async function grantCleanupConsent(db: AppDB, at: number): Promise<void> {
+  await db.settings.put({ key: CONSENT_KEY, value: true, updatedAt: at })
+}
+
+/** The latest cleanup that deleted documents on this device, or null. */
+export async function getLastCleanup(db: AppDB): Promise<CleanupLog | null> {
+  const row = await db.settings.get(LAST_CLEANUP_KEY)
+  const value = row?.value
+  if (typeof value !== 'object' || value === null) return null
+  if (!('at' in value) || !('count' in value)) return null
+  return typeof value.at === 'number' && typeof value.count === 'number' ? { at: value.at, count: value.count } : null
+}
+
+let inFlight: Promise<CleanupPlan> | null = null
+
+/**
+ * Empties the bytes of deleted document and claim files (always, no consent needed). Then, only with consent on
+ * this device, soft-deletes each unused document in its own transaction, rechecking the rule inside it, and
+ * queues document.delete and file.delete. Single-flight: an overlapping call gets the run already in progress.
+ * Returns what was removed.
+ */
+export function cleanupDocuments(db: AppDB, now: number, deps: CleanupDeps = {}): Promise<CleanupPlan> {
+  if (inFlight) return inFlight
+  inFlight = runCleanup(db, now, deps).finally(() => {
+    inFlight = null
+  })
+  return inFlight
+}
+
+async function runCleanup(db: AppDB, now: number, deps: CleanupDeps): Promise<CleanupPlan> {
+  await shrinkDeletedFiles(db)
+  const removed: string[] = []
+  let bytes = 0
+  if (await hasConsent(db)) {
+    const plan = await planCleanup(db, now)
+    for (const documentId of plan.documentIds) {
+      await deps.beforeEach?.(documentId)
+      const freed = await deleteIfStillUnused(db, documentId, now)
+      if (freed === null) continue
+      removed.push(documentId)
+      bytes += freed
+    }
+  }
+  if (removed.length > 0) {
+    await db.settings.put({ key: LAST_CLEANUP_KEY, value: { at: now, count: removed.length }, updatedAt: now })
+    cleanupRemoved.value = removed.length
+  }
+  return { documentIds: removed, count: removed.length, bytes }
+}
+
+async function hasConsent(db: AppDB): Promise<boolean> {
+  const row = await db.settings.get(CONSENT_KEY)
+  return row?.value === true
+}
+
+/** Deleted document and claim files keep their record but lose their bytes. No op, no updatedAt change. */
+async function shrinkDeletedFiles(db: AppDB): Promise<void> {
+  await db.transaction('rw', db.files, async () => {
+    const stale = await db.files
+      .filter((f) => f.deleted === 1 && f.bytes > 0 && (f.ownerType === 'document' || f.ownerType === 'claim'))
+      .toArray()
+    for (const f of stale) await db.files.update(f.id, { blob: new Blob([]), bytes: 0 })
+  })
+}
+
+/** Returns the bytes freed, or null when the document is no longer unused (or is gone). */
+async function deleteIfStillUnused(db: AppDB, documentId: string, now: number): Promise<number | null> {
+  return db.transaction('rw', db.documents, db.claims, db.persons, db.files, db.outbox, async () => {
+    const doc = await db.documents.get(documentId)
+    if (!doc || doc.deleted !== 0) return null
+    const claims = await db.claims.toArray()
+    const persons = await db.persons.toArray()
+    const claimById = new Map<string, Claim>(claims.map((c) => [c.id, c]))
+    const refs = liveFileReferences(claims, persons)
+    if (!isUnusedCandidate(doc, claimById, now) || doc.fileIds.some((id) => refs.has(id))) return null
+
+    const owned: StoredFile[] = []
+    for (const file of await db.files.bulkGet(doc.fileIds)) {
+      if (file && file.ownerType === 'document' && file.ownerId === doc.id && file.deleted === 0) owned.push(file)
+    }
+    const freed = owned.reduce((sum, file) => sum + file.bytes, 0)
+    await purgeFiles(db, owned.map((file) => file.id), now)
+    await db.documents.put({ ...doc, deleted: 1, updatedAt: now })
+    await enqueue(db, { type: 'document.delete', entity: 'document', entityId: doc.id, payload: { id: doc.id } })
+    return freed
+  })
 }

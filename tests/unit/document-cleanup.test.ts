@@ -1,11 +1,19 @@
-import { describe, it, expect, afterEach, afterAll, vi } from 'vitest'
+import { describe, it, expect, afterEach, afterAll, beforeEach, vi } from 'vitest'
 import Dexie from 'dexie'
 import { Blob as NodeBlob } from 'node:buffer'
+import { strFromU8, unzipSync } from 'fflate'
 import { AppDB } from '../../src/db/db'
 import type { Person, StoredFile } from '../../src/domain/types'
 import type { DocumentRecord } from '../../src/domain/document-types'
 import type { Claim, ClaimStatus } from '../../src/domain/claim-types'
-import { planCleanup } from '../../src/data/document-cleanup'
+import {
+  planCleanup,
+  cleanupDocuments,
+  grantCleanupConsent,
+  getLastCleanup,
+  cleanupRemoved,
+} from '../../src/data/document-cleanup'
+import { exportBackup, importBackup } from '../../src/data/backup'
 
 // fake-indexeddb keeps Node's native Blob intact (same swap as the other repo tests).
 vi.stubGlobal('Blob', NodeBlob)
@@ -342,5 +350,265 @@ describe('document cleanup: planCleanup (read-only)', () => {
     expect(plan.bytes).toBe(1000)
     expect(await snapshot(db)).toEqual(before)
     expect(await db.outbox.count()).toBe(0)
+  })
+})
+
+const LAST_MONTH = NOW - 30 * DAY
+
+describe('document cleanup: cleanupDocuments (consent, delete, bytes, log)', () => {
+  beforeEach(() => {
+    cleanupRemoved.value = null
+  })
+
+  it('document-library.cleanup.no-consent: without consent no document is deleted and a deleted file only loses its bytes', async () => {
+    const db = freshDb()
+    await db.persons.put(person(HOLDER))
+    await db.documents.put(document('d-unused', { fileIds: ['f-1'] }))
+    await db.files.bulkPut([
+      file('f-1', 'document', 'd-unused', 700),
+      { ...file('f-old', 'document', 'd-gone', 900000), deleted: 1, updatedAt: 5 },
+    ])
+
+    const result = await cleanupDocuments(db, NOW)
+
+    expect(result).toEqual({ documentIds: [], count: 0, bytes: 0 })
+    const doc = await db.documents.get('d-unused')
+    expect(doc?.deleted).toBe(0)
+    expect(doc?.updatedAt).toBe(OLD)
+    const kept = await db.files.get('f-1')
+    expect(kept?.deleted).toBe(0)
+    expect(kept?.bytes).toBe(700)
+    expect(kept?.blob.size).toBe(700)
+    const old = await db.files.get('f-old')
+    expect(old?.bytes).toBe(0)
+    expect(old?.blob.size).toBe(0)
+    expect(old?.updatedAt).toBe(5)
+    expect(await db.outbox.count()).toBe(0)
+    expect(cleanupRemoved.value).toBeNull()
+    expect(await getLastCleanup(db)).toBeNull()
+  })
+
+  it('document-library.cleanup.restore-no-consent: a backup with 2 unused documents restores without deleting them and without importing consent or the log', async () => {
+    const source = freshDb()
+    await source.persons.put(person(HOLDER))
+    await source.documents.bulkPut([
+      document('d-a', { fileIds: ['f-a'], updatedAt: LAST_MONTH }),
+      document('d-b', { fileIds: ['f-b'], updatedAt: LAST_MONTH }),
+    ])
+    await source.files.bulkPut([file('f-a', 'document', 'd-a', 10), file('f-b', 'document', 'd-b', 10)])
+    await grantCleanupConsent(source, NOW)
+    await source.settings.put({ key: 'cleanup.last', value: { at: NOW - DAY, count: 1 }, updatedAt: NOW - DAY })
+    const { blob } = await exportBackup(source, new Date(NOW))
+
+    const target = freshDb()
+    await importBackup(target, blob)
+
+    expect(await target.settings.get('cleanup.consent')).toBeUndefined()
+    expect(await getLastCleanup(target)).toBeNull()
+    const result = await cleanupDocuments(target, NOW)
+    expect(result.count).toBe(0)
+    const docs = await target.documents.bulkGet(['d-a', 'd-b'])
+    expect(docs.map((d) => d?.deleted)).toEqual([0, 0])
+    expect((await target.files.get('f-a'))?.blob.size).toBe(10)
+    expect((await target.files.get('f-b'))?.blob.size).toBe(10)
+    expect((await target.outbox.toArray()).filter((o) => o.type.endsWith('.delete'))).toEqual([])
+  })
+
+  it('document-library.cleanup.owned-files-only: an unused document deletes only its own files; other owners and other documents keep bytes with no op', async () => {
+    const db = freshDb()
+    await db.persons.put(person(HOLDER))
+    await db.documents.bulkPut([
+      document('d-u', { fileIds: ['f-own', 'f-claim', 'f-other-doc'] }),
+      document('d-other', { fileIds: [], updatedAt: NOW }),
+    ])
+    await db.files.bulkPut([
+      file('f-own', 'document', 'd-u', 100),
+      file('f-claim', 'claim', 'c-x', 200),
+      file('f-other-doc', 'document', 'd-other', 300),
+    ])
+    await grantCleanupConsent(db, NOW)
+
+    const result = await cleanupDocuments(db, NOW)
+
+    expect(result).toEqual({ documentIds: ['d-u'], count: 1, bytes: 100 })
+    expect((await db.documents.get('d-u'))?.deleted).toBe(1)
+    expect((await db.files.get('f-own'))?.blob.size).toBe(0)
+    expect((await db.files.get('f-own'))?.deleted).toBe(1)
+    for (const id of ['f-claim', 'f-other-doc']) {
+      const f = await db.files.get(id)
+      expect(f?.deleted).toBe(0)
+      expect(f?.bytes).toBe(id === 'f-claim' ? 200 : 300)
+      expect(f?.blob.size).toBe(id === 'f-claim' ? 200 : 300)
+    }
+    const ops = await db.outbox.toArray()
+    expect(ops.map((o) => `${o.type}:${o.entityId}`).sort()).toEqual(['document.delete:d-u', 'file.delete:f-own'])
+    expect((await db.documents.get('d-other'))?.deleted).toBe(0)
+  })
+
+  it('document-library.cleanup.card-files: live and replaced card files of a person keep their bytes and get no op', async () => {
+    const db = freshDb()
+    await db.persons.put(person(HOLDER, { cardFrontFileId: 'card-live' }))
+    await db.files.bulkPut([
+      { ...file('card-live', 'person', HOLDER, 500, 'card-front'), updatedAt: 2 },
+      { ...file('card-old', 'person', HOLDER, 300, 'card-front'), deleted: 1, updatedAt: 3 },
+    ])
+    await db.documents.put(document('d-unused', { fileIds: ['f-1'] }))
+    await db.files.put(file('f-1', 'document', 'd-unused', 40))
+    await grantCleanupConsent(db, NOW)
+
+    const result = await cleanupDocuments(db, NOW)
+
+    expect(result.documentIds).toEqual(['d-unused'])
+    const live = await db.files.get('card-live')
+    expect(live?.bytes).toBe(500)
+    expect(live?.blob.size).toBe(500)
+    expect(live?.updatedAt).toBe(2)
+    const old = await db.files.get('card-old')
+    expect(old?.bytes).toBe(300)
+    expect(old?.blob.size).toBe(300)
+    expect(old?.updatedAt).toBe(3)
+    const ops = await db.outbox.toArray()
+    expect(ops.some((o) => o.entityId === 'card-live' || o.entityId === 'card-old')).toBe(false)
+  })
+
+  it('document-library.cleanup.old-deleted-bytes: a deleted document or claim file keeps its record, updatedAt and no op while its bytes become 0', async () => {
+    const db = freshDb()
+    await db.files.bulkPut([
+      { ...file('f-old', 'document', 'd-gone', 900000), deleted: 1, updatedAt: 5 },
+      { ...file('f-claim-old', 'claim', 'c-gone', 120), deleted: 1, updatedAt: 6 },
+    ])
+    await grantCleanupConsent(db, NOW)
+
+    await cleanupDocuments(db, NOW)
+
+    for (const [id, updatedAt] of [['f-old', 5], ['f-claim-old', 6]] as const) {
+      const f = await db.files.get(id)
+      expect(f?.deleted).toBe(1)
+      expect(f?.bytes).toBe(0)
+      expect(f?.blob.size).toBe(0)
+      expect(f?.updatedAt).toBe(updatedAt)
+    }
+    expect(await db.outbox.count()).toBe(0)
+  })
+
+  it('document-library.cleanup.rerun: a document and its file are deleted and queued only once, even when two runs overlap', async () => {
+    const db = freshDb()
+    await db.persons.put(person(HOLDER))
+    await db.documents.bulkPut([document('d-1', { fileIds: ['f-1'] }), document('d-2', { fileIds: ['f-2'] })])
+    await db.files.bulkPut([file('f-1', 'document', 'd-1', 10), file('f-2', 'document', 'd-2', 20)])
+    await grantCleanupConsent(db, NOW)
+
+    const [first, second] = await Promise.all([cleanupDocuments(db, NOW), cleanupDocuments(db, NOW)])
+
+    expect(first.documentIds).toEqual(['d-1', 'd-2'])
+    expect(second).toEqual(first)
+    const ops = await db.outbox.toArray()
+    expect(ops.map((o) => `${o.type}:${o.entityId}`).sort()).toEqual([
+      'document.delete:d-1',
+      'document.delete:d-2',
+      'file.delete:f-1',
+      'file.delete:f-2',
+    ])
+    expect((await cleanupDocuments(db, NOW)).count).toBe(0)
+    expect(await db.outbox.count()).toBe(4)
+  })
+
+  it('document-library.cleanup.recheck: a document attached to a live claim before its delete transaction starts is kept with its files', async () => {
+    const db = freshDb()
+    await db.persons.put(person(HOLDER))
+    await db.documents.bulkPut([document('d-r', { fileIds: ['f-r'] }), document('d-other', { fileIds: ['f-o'] })])
+    await db.files.bulkPut([file('f-r', 'document', 'd-r', 11), file('f-o', 'document', 'd-other', 22)])
+    await grantCleanupConsent(db, NOW)
+
+    const result = await cleanupDocuments(db, NOW, {
+      beforeEach: async (documentId) => {
+        if (documentId !== 'd-r') return
+        await db.claims.put(claim('c-live', 'draft'))
+        await db.documents.update('d-r', { claimId: 'c-live' })
+      },
+    })
+
+    expect(result.documentIds).toEqual(['d-other'])
+    expect((await db.documents.get('d-r'))?.deleted).toBe(0)
+    expect((await db.files.get('f-r'))?.blob.size).toBe(11)
+    expect((await db.files.get('f-r'))?.deleted).toBe(0)
+    const ops = await db.outbox.toArray()
+    expect(ops.some((o) => o.entityId === 'd-r' || o.entityId === 'f-r')).toBe(false)
+  })
+
+  it('document-library.cleanup.offline: a failed write rolls back the document delete, its file delete and their ops together', async () => {
+    const db = freshDb()
+    await db.persons.put(person(HOLDER))
+    await db.documents.put(document('d-1', { fileIds: ['f-1'] }))
+    await db.files.put(file('f-1', 'document', 'd-1', 700))
+    await grantCleanupConsent(db, NOW)
+    vi.spyOn(db.outbox, 'add').mockRejectedValueOnce(new Error('storage full'))
+
+    await expect(cleanupDocuments(db, NOW)).rejects.toThrow('storage full')
+
+    expect((await db.documents.get('d-1'))?.deleted).toBe(0)
+    expect((await db.files.get('f-1'))?.deleted).toBe(0)
+    expect((await db.files.get('f-1'))?.bytes).toBe(700)
+    expect(await db.outbox.count()).toBe(0)
+    expect(cleanupRemoved.value).toBeNull()
+    vi.restoreAllMocks()
+  })
+
+  it('document-library.cleanup.resync: the deletes of 2 documents are queued as one op per record for the sync engine', async () => {
+    const db = freshDb()
+    await db.persons.put(person(HOLDER))
+    await db.documents.bulkPut([document('d-1', { fileIds: ['f-1'] }), document('d-2', { fileIds: ['f-2'] })])
+    await db.files.bulkPut([file('f-1', 'document', 'd-1', 10), file('f-2', 'document', 'd-2', 20)])
+    await grantCleanupConsent(db, NOW)
+
+    await cleanupDocuments(db, NOW)
+
+    const ops = await db.outbox.orderBy('createdAt').toArray()
+    expect(ops.map((o) => `${o.type}:${o.entityId}`)).toEqual([
+      'file.delete:f-1',
+      'document.delete:d-1',
+      'file.delete:f-2',
+      'document.delete:d-2',
+    ])
+    expect(ops.map((o) => o.payload)).toEqual([{ id: 'f-1' }, { id: 'd-1' }, { id: 'f-2' }, { id: 'd-2' }])
+  })
+
+  it('document-library.cleanup.notice-consent: consent is stored for this device only, then the 5 unused documents are deleted and logged', async () => {
+    const db = freshDb()
+    await db.persons.put(person(HOLDER))
+    const docs = ['d-1', 'd-2', 'd-3', 'd-4', 'd-5'].map((id, i) => document(id, { fileIds: [`f-${i}`] }))
+    await db.documents.bulkPut(docs)
+    await db.files.bulkPut(docs.map((d, i) => file(`f-${i}`, 'document', d.id, 1000 + i)))
+    expect((await planCleanup(db, NOW)).count).toBe(5)
+    expect((await cleanupDocuments(db, NOW)).count).toBe(0)
+
+    await grantCleanupConsent(db, NOW)
+    const result = await cleanupDocuments(db, NOW)
+
+    expect(result.count).toBe(5)
+    expect(result.bytes).toBe(1000 + 1001 + 1002 + 1003 + 1004)
+    expect(cleanupRemoved.value).toBe(5)
+    expect(await getLastCleanup(db)).toEqual({ at: NOW, count: 5 })
+    const { blob } = await exportBackup(db, new Date(NOW))
+    const settings = JSON.parse(strFromU8(unzipSync(new Uint8Array(await blob.arrayBuffer()))['tables/settings.json'])) as {
+      key: string
+    }[]
+    expect(settings.map((s) => s.key)).not.toContain('cleanup.consent')
+    expect(settings.map((s) => s.key)).not.toContain('cleanup.last')
+  })
+
+  it('document-library.cleanup.log: a run that deleted 3 documents is logged, and a later run that deletes nothing keeps that log', async () => {
+    const db = freshDb()
+    await db.persons.put(person(HOLDER))
+    const docs = ['d-1', 'd-2', 'd-3'].map((id) => document(id, { fileIds: [`f-${id}`] }))
+    await db.documents.bulkPut(docs)
+    await db.files.bulkPut(docs.map((d) => file(`f-${d.id}`, 'document', d.id, 10)))
+    await grantCleanupConsent(db, NOW)
+
+    await cleanupDocuments(db, NOW)
+    expect(await getLastCleanup(db)).toEqual({ at: NOW, count: 3 })
+    await cleanupDocuments(db, NOW + DAY)
+
+    expect(await getLastCleanup(db)).toEqual({ at: NOW, count: 3 })
   })
 })
