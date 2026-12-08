@@ -36,15 +36,19 @@ The Cơ sở y tế page SHALL list direct-billing facilities from the bundled d
 - **THEN** filters are a left column, results a middle list and the selected facility's detail a right pane
 
 ### Requirement: Excluded facilities
-The page SHALL offer a separate view of excluded (blacklisted) facilities with the same search, explaining that PTI pays nothing for costs incurred there, and excluded facilities SHALL NOT appear in the direct-billing list.
+The page SHALL let the user look up excluded (blacklisted) facilities through a small link at the end of the filters, not a control under the search box; that view SHALL explain that PTI pays nothing for costs incurred there and offer a way back, and excluded facilities SHALL NOT appear in the direct-billing list.
 
 #### Scenario: facilities.blacklist.view
-- **WHEN** the user switches to "Cơ sở loại trừ"
-- **THEN** only facilities with `blacklisted` true are listed, under a warning that PTI does not pay costs there
+- **WHEN** the user follows "Tra cứu cơ sở loại trừ"
+- **THEN** only facilities with `blacklisted` true are listed, under a warning that PTI does not pay costs there, with a "Về cơ sở bảo lãnh" control
 
 #### Scenario: facilities.blacklist.separate
 - **WHEN** the default view is shown
 - **THEN** no facility with `blacklisted` true is listed
+
+#### Scenario: facilities.blacklist.compact
+- **WHEN** the default view is shown
+- **THEN** no "Cơ sở loại trừ" button is shown in the results header
 
 ### Requirement: Facility detail
 The facility detail SHALL show name, address, specialty, the services with direct billing, the hours for direct-billing requests, a call action per phone number, an action opening the address in a map application, and a reminder to bring the insurance card and ID card or passport (birth certificate for children).

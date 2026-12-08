@@ -1,5 +1,9 @@
 # Log
 
+## 2026-12-08
+
+- archive: change scan-first-claims (code ở 83e9ecf) đã gộp vào openspec/specs (account, claims, document-ocr, facilities: +3 requirement, ~4 sửa) và chuyển sang openspec/changes/archive/2026-12-08-scan-first-claims; giữ nguyên scenario claims.docs.breakdown-optional của 092497f; chưa commit
+
 ## 2026-11-29
 
 - build: chuyển skill pwa-miniapp-sdd và các script build/deploy/autobuild vào orchestra chung; deploy build thẳng vào docs/ (.nojekyll rỗng, CNAME); xoá 0013, agents pwa-*, scripts riêng
