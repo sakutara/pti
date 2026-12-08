@@ -122,13 +122,16 @@ async function prepare(file: PickedFile, deps: DocumentDeps): Promise<Prepared> 
   }
 }
 
-/** True when a live document already holds a live file with this hash. Call inside a 'rw' transaction. */
-async function hasLiveCopy(db: AppDB, hash: string): Promise<boolean> {
+/**
+ * True when a live document already holds a live file with this hash. With a claim id only documents of that claim
+ * count (design: duplicates are checked within the claim). Call inside a 'rw' transaction.
+ */
+async function hasLiveCopy(db: AppDB, hash: string, claimId?: string): Promise<boolean> {
   const rows = await db.files.where('sha256').equals(hash).toArray()
   for (const row of rows) {
     if (row.deleted !== 0 || row.ownerType !== 'document') continue
     const doc = await db.documents.get(row.ownerId)
-    if (doc && doc.deleted === 0) return true
+    if (doc && doc.deleted === 0 && (claimId === undefined || doc.claimId === claimId)) return true
   }
   return false
 }
@@ -177,13 +180,40 @@ const nameOf = (file: PickedFile, index: number) => file.name ?? `#${index + 1}`
  * belongs to a live document are skipped; unreadable or protected files are reported and the
  * rest are still stored. Each document is written with its file and outbox ops in one transaction.
  */
-export async function addFiles(
+/** A claim that takes documents: its id, and the gate that refuses it (error map) or accepts it (null). */
+export interface ClaimTarget {
+  id: string
+  /** Called inside each write transaction with the stored claim (undefined when it does not exist). */
+  gate: (claim: Claim | undefined) => Record<string, string> | null
+}
+
+export interface StoreInput {
+  personId: string | null
+  category: DocCategory
+  read?: boolean
+}
+
+interface StoreLoopOutcome {
+  refused: Record<string, string> | null
+  result: AddFilesResult
+}
+
+/**
+ * Stores each picked file as its own document (one page). `claim` null: the library, duplicates are checked across
+ * every live document. With a claim, the gate is checked in each transaction and duplicates only within the claim.
+ * Documents are written with their files and outbox ops in one transaction; a refused claim stores nothing further.
+ */
+async function storeLoop(
   db: AppDB,
   files: ReadonlyArray<PickedFile>,
-  input: { personId: string | null; category: DocCategory; read?: boolean },
-  deps: DocumentDeps = {},
-): Promise<AddFilesResult> {
+  input: StoreInput,
+  claim: ClaimTarget | null,
+  deps: DocumentDeps,
+): Promise<StoreLoopOutcome> {
   const result: AddFilesResult = { ok: true, added: [], duplicates: [], failed: [], lowResolution: [] }
+  const refusal = (stored: Claim | undefined) => (claim ? claim.gate(stored) : null)
+  const early = claim ? refusal(await db.claims.get(claim.id)) : null
+  if (early) return { refused: early, result }
 
   for (const [index, file] of files.entries()) {
     const name = nameOf(file, index)
@@ -201,8 +231,13 @@ export async function addFiles(
     const category = reading ? reading.category : input.category
     const best = reading?.candidates[0] ?? null
 
-    const doc = await db.transaction('rw', db.files, db.documents, db.outbox, async () => {
-      if (await hasLiveCopy(db, hash)) return null
+    type Stored = { kind: 'refused'; errors: Record<string, string> } | { kind: 'duplicate' } | { kind: 'stored'; doc: DocumentRecord }
+    const outcome: Stored = await db.transaction('rw', db.files, db.documents, db.outbox, db.claims, async (): Promise<Stored> => {
+      if (claim) {
+        const late = refusal(await db.claims.get(claim.id))
+        if (late) return { kind: 'refused', errors: late }
+      }
+      if (await hasLiveCopy(db, hash, claim?.id)) return { kind: 'duplicate' }
       const t = now()
       const docId = newId()
       const fileRecord = buildFile(docId, prepared.blob, prepared.mime, hash, t)
@@ -212,7 +247,7 @@ export async function addFiles(
       const record: DocumentRecord = {
         id: docId,
         personId: input.personId,
-        claimId: null,
+        claimId: claim?.id ?? null,
         category,
         fileIds: [fileRecord.id],
         docDate: reading?.date ?? null,
@@ -229,17 +264,44 @@ export async function addFiles(
       }
       await db.documents.add(record)
       await enqueue(db, { type: 'document.upsert', entity: 'document', entityId: docId, payload: record })
-      return record
+      await afterClaimedDocumentChanged(db, record, true, t)
+      return { kind: 'stored', doc: record }
     })
 
-    if (!doc) {
+    if (outcome.kind === 'refused') return { refused: outcome.errors, result }
+    if (outcome.kind === 'duplicate') {
       result.duplicates.push(name)
       continue
     }
-    result.added.push(doc)
+    result.added.push(outcome.doc)
     if (prepared.lowResolution) result.lowResolution.push(name)
   }
-  return result
+  return { refused: null, result }
+}
+
+/** Library files: each picked file becomes its own document with no claim. Duplicates are checked library-wide. */
+export async function addFiles(
+  db: AppDB,
+  files: ReadonlyArray<PickedFile>,
+  input: StoreInput,
+  deps: DocumentDeps = {},
+): Promise<AddFilesResult> {
+  return (await storeLoop(db, files, input, null, deps)).result
+}
+
+/**
+ * Stores picked files as documents of one claim (`claimId` written in the same transaction as each file). Returns the
+ * claim's refusal when the gate rejects it. Duplicates are checked within the claim only.
+ */
+export async function storeClaimFiles(
+  db: AppDB,
+  claim: ClaimTarget,
+  files: ReadonlyArray<PickedFile>,
+  input: StoreInput,
+  deps: DocumentDeps = {},
+): Promise<AddFilesResult | { ok: false; errors: Record<string, string> }> {
+  const outcome = await storeLoop(db, files, input, claim, deps)
+  return outcome.refused ? { ok: false, errors: outcome.refused } : outcome.result
 }
 
 /** Append picked images as pages of an existing document. PDFs cannot be pages. */

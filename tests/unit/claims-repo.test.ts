@@ -21,8 +21,9 @@ import {
   recordOriginals,
   reopenClaim,
   undoOutcome,
+  addClaimFiles,
 } from '../../src/data/claims-repo'
-import { updateDocument, confirmAmount } from '../../src/data/documents-repo'
+import { updateDocument, confirmAmount, type DocumentDeps, type PickedFile } from '../../src/data/documents-repo'
 import { createSyncEngine } from '../../src/sync/sync-engine'
 import type { SyncAdapter } from '../../src/sync/adapters'
 import type { OutboxOp } from '../../src/sync/outbox'
@@ -249,6 +250,282 @@ describe('claims.wizard.offline: saving a step offline', () => {
     await engine.flush()
     expect(pushed.flat()).toHaveLength(4)
     expect(pushed.flat().every((op) => op.type === 'claim.upsert')).toBe(true)
+    expect(await db.outbox.count()).toBe(0)
+  })
+})
+
+function photo(name: string, text: string, type = 'image/jpeg'): PickedFile {
+  return Object.assign(new NodeBlob([text], { type }) as unknown as Blob, { name })
+}
+
+/** Fake downscale: output bytes equal the input bytes, so equal inputs have equal hashes. */
+function echo(failOn?: string): DocumentDeps {
+  return {
+    downscale: async (file: Blob) => {
+      const text = await file.text()
+      if (failOn !== undefined && text === failOn) throw new Error('decode failed')
+      return { blob: new NodeBlob([text], { type: 'image/jpeg' }) as unknown as Blob, width: 2000, height: 1500 }
+    },
+  }
+}
+
+async function claimDocs(db: AppDB, claimId: string): Promise<DocumentRecord[]> {
+  return (await db.documents.where('claimId').equals(claimId).toArray()).filter((d) => d.deleted === 0)
+}
+
+describe('document-library: photos and PDFs added to a claim', () => {
+  it('document-library.add.capture: one photo becomes one document with the claim claimId and personId, its file in the same transaction', async () => {
+    const db = freshDb()
+    await seedPersons(db)
+    const claim = await newDraft(db)
+    await db.outbox.clear()
+
+    const result = await addClaimFiles(db, claim.id, [photo('bill.jpg', 'bill-1')], { category: 'invoice' }, echo())
+    expect(result.ok).toBe(true)
+    if (!result.ok) return
+    const [doc] = result.added
+    expect(doc).toMatchObject({ claimId: claim.id, personId: HOLDER, category: 'invoice', fileIds: [doc.fileIds[0]] })
+    expect(doc.fileIds).toHaveLength(1)
+    expect(await db.files.get(doc.fileIds[0])).toMatchObject({ ownerType: 'document', ownerId: doc.id, deleted: 0 })
+    expect(await outboxTypes(db)).toEqual(['file.upsert', 'document.upsert'])
+  })
+
+  it('document-library.add.upload-many: three photos picked at once become three documents of that claim', async () => {
+    const db = freshDb()
+    await seedPersons(db)
+    const claim = await newDraft(db)
+
+    const result = await addClaimFiles(
+      db,
+      claim.id,
+      [photo('a.jpg', 'a'), photo('b.jpg', 'b'), photo('c.jpg', 'c')],
+      { category: 'other' },
+      echo(),
+    )
+    expect(result.ok).toBe(true)
+    expect(await claimDocs(db, claim.id)).toHaveLength(3)
+  })
+
+  it('document-library.add.einvoice-pdf: a PDF is stored with its bytes unchanged as one document', async () => {
+    const db = freshDb()
+    await seedPersons(db)
+    const claim = await newDraft(db)
+    const pdf = photo('hoadon.pdf', '%PDF-1.4 einvoice', 'application/pdf')
+
+    const result = await addClaimFiles(db, claim.id, [pdf], { category: 'invoice' }, {
+      ...echo(),
+      readPdf: async () => ({ pages: 1, encrypted: false, textLines: [] }),
+    })
+    expect(result.ok).toBe(true)
+    if (!result.ok) return
+    expect(result.added).toHaveLength(1)
+    const stored = await db.files.get(result.added[0].fileIds[0])
+    expect(stored?.mime).toBe('application/pdf')
+    expect(await stored?.blob.text()).toBe('%PDF-1.4 einvoice')
+  })
+
+  it('document-library.add.protected-pdf: a password-protected PDF is not stored and the reason is reported', async () => {
+    const db = freshDb()
+    await seedPersons(db)
+    const claim = await newDraft(db)
+
+    const result = await addClaimFiles(db, claim.id, [photo('khoa.pdf', 'locked', 'application/pdf')], { category: 'invoice' }, {
+      ...echo(),
+      readPdf: async () => ({ pages: 0, encrypted: true, textLines: [] }),
+    })
+    expect(result.ok).toBe(true)
+    if (!result.ok) return
+    expect(result.added).toHaveLength(0)
+    expect(result.failed).toEqual([{ name: 'khoa.pdf', code: 'pdf.protected' }])
+    expect(await db.documents.count()).toBe(0)
+  })
+
+  it('document-library.add.unreadable: one of three files that cannot be decoded leaves two documents and names it', async () => {
+    const db = freshDb()
+    await seedPersons(db)
+    const claim = await newDraft(db)
+
+    const result = await addClaimFiles(
+      db,
+      claim.id,
+      [photo('a.jpg', 'a'), photo('hong.jpg', 'bad'), photo('c.jpg', 'c')],
+      { category: 'other' },
+      echo('bad'),
+    )
+    expect(result.ok).toBe(true)
+    if (!result.ok) return
+    expect(result.added).toHaveLength(2)
+    expect(result.failed).toEqual([{ name: 'hong.jpg', code: 'file.unreadable' }])
+    expect(await claimDocs(db, claim.id)).toHaveLength(2)
+  })
+
+  it('document-library.add.duplicate: an image already in a live document of this claim is skipped and reported', async () => {
+    const db = freshDb()
+    await seedPersons(db)
+    const claim = await newDraft(db)
+    await addClaimFiles(db, claim.id, [photo('a.jpg', 'same')], { category: 'other' }, echo())
+
+    const result = await addClaimFiles(db, claim.id, [photo('again.jpg', 'same')], { category: 'other' }, echo())
+    expect(result.ok).toBe(true)
+    if (!result.ok) return
+    expect(result.added).toHaveLength(0)
+    expect(result.duplicates).toEqual(['again.jpg'])
+    expect(await claimDocs(db, claim.id)).toHaveLength(1)
+  })
+
+  it('document-library.add.other-claim: the same image in a live document of another claim is stored again and the other document is unchanged', async () => {
+    const db = freshDb()
+    await seedPersons(db)
+    const first = await newDraft(db)
+    const second = await newDraft(db)
+    await addClaimFiles(db, first.id, [photo('a.jpg', 'shared')], { category: 'other' }, echo())
+    const before = await claimDocs(db, first.id)
+
+    const result = await addClaimFiles(db, second.id, [photo('a.jpg', 'shared')], { category: 'other' }, echo())
+    expect(result.ok).toBe(true)
+    if (!result.ok) return
+    expect(result.added).toHaveLength(1)
+    expect(result.duplicates).toEqual([])
+    expect(result.added[0].claimId).toBe(second.id)
+    expect(await claimDocs(db, first.id)).toEqual(before)
+  })
+
+  it('document-library.add.locked: a submitted claim refuses the photo and nothing is stored', async () => {
+    const db = freshDb()
+    await seedPersons(db)
+    const claim = await claimInStatus(db, 'submitted')
+
+    const result = await addClaimFiles(db, claim.id, [photo('a.jpg', 'a')], { category: 'other' }, echo())
+    expect(result).toEqual({ ok: false, errors: { status: 'error.claimLocked' } })
+    expect(await db.documents.count()).toBe(0)
+    expect(await db.files.count()).toBe(0)
+  })
+
+  it('document-library.add.offline: a photo added offline is stored and its ops are queued in the same transaction', async () => {
+    const db = freshDb()
+    await seedPersons(db)
+    const claim = await newDraft(db)
+    await db.outbox.clear()
+
+    setOnline(false)
+    const result = await addClaimFiles(db, claim.id, [photo('a.jpg', 'off')], { category: 'other' }, echo())
+    expect(result.ok).toBe(true)
+    expect(await claimDocs(db, claim.id)).toHaveLength(1)
+    expect(await outboxTypes(db)).toEqual(['file.upsert', 'document.upsert'])
+  })
+
+  it('document-library.add.resync: three photos added offline are flushed by one sync and the outbox ends empty', async () => {
+    const db = freshDb()
+    await seedPersons(db)
+    const claim = await newDraft(db)
+
+    const pushed: OutboxOp[][] = []
+    const adapter: SyncAdapter = {
+      name: 'test',
+      async push(ops) {
+        pushed.push(ops)
+        return { ok: ops.map((o) => o.id), failed: [] }
+      },
+    }
+    const engine = createSyncEngine(db, adapter)
+    await engine.flush()
+    pushed.length = 0
+
+    setOnline(false)
+    for (const name of ['a', 'b', 'c']) {
+      const result = await addClaimFiles(db, claim.id, [photo(`${name}.jpg`, name)], { category: 'other' }, echo())
+      expect(result.ok).toBe(true)
+    }
+    expect(await db.outbox.count()).toBe(6)
+
+    setOnline(true)
+    await engine.flush()
+    expect(pushed.flat()).toHaveLength(6)
+    expect(await db.outbox.count()).toBe(0)
+  })
+
+  it('document-library.add.capture: a photo added to a need_info claim clears its built files and recomputes the total', async () => {
+    const db = freshDb()
+    await seedPersons(db)
+    const claim = await claimInStatus(db, 'need_info')
+    await db.claims.put({ ...claim, bundleFileIds: ['built-1'], totalClaimed: 999 })
+    await db.documents.put(invoice('old', { claimId: claim.id, amount: 120000 }))
+
+    const result = await addClaimFiles(db, claim.id, [photo('a.jpg', 'extra')], { category: 'other' }, echo())
+    expect(result.ok).toBe(true)
+    const after = await db.claims.get(claim.id)
+    expect(after?.bundleFileIds).toEqual([])
+    expect(after?.totalClaimed).toBe(120000)
+  })
+
+  it('document-ocr.queue.offline: an invoice photo added offline is stored with ocrStatus pending and no amount', async () => {
+    const db = freshDb()
+    await seedPersons(db)
+    const claim = await newDraft(db)
+
+    setOnline(false)
+    const result = await addClaimFiles(db, claim.id, [photo('bill.jpg', 'bill')], { category: 'invoice', read: true }, echo())
+    expect(result.ok).toBe(true)
+    if (!result.ok) return
+    expect(result.added[0]).toMatchObject({ ocrStatus: 'pending', amount: null })
+  })
+
+  it('document-ocr.queue.claim-pages: a prescription photo of category other is queued for reading and keeps other until read', async () => {
+    const db = freshDb()
+    await seedPersons(db)
+    const claim = await newDraft(db)
+
+    const result = await addClaimFiles(db, claim.id, [photo('don.jpg', 'don')], { category: 'other', read: true }, echo())
+    expect(result.ok).toBe(true)
+    if (!result.ok) return
+    expect(result.added[0]).toMatchObject({ ocrStatus: 'pending', category: 'other', claimId: claim.id })
+  })
+})
+
+describe('document-library.edit: documents of a draft claim edited offline', () => {
+  it('document-library.edit.offline: a category change to a claim page is stored with its document.upsert op in one transaction', async () => {
+    const db = freshDb()
+    await seedPersons(db)
+    const claim = await newDraft(db)
+    const added = await addClaimFiles(db, claim.id, [photo('a.jpg', 'edit-1')], { category: 'other' }, echo())
+    if (!added.ok) throw new Error('setup failed')
+    await db.outbox.clear()
+
+    setOnline(false)
+    const result = await updateDocument(db, added.added[0].id, { category: 'invoice' })
+    expect(result.ok).toBe(true)
+    expect((await db.documents.get(added.added[0].id))?.category).toBe('invoice')
+    expect(await outboxTypes(db)).toEqual(['document.upsert'])
+  })
+
+  it('document-library.edit.resync: two edits made offline are flushed by one sync and the outbox ends empty', async () => {
+    const db = freshDb()
+    await seedPersons(db)
+    const claim = await newDraft(db)
+    const added = await addClaimFiles(db, claim.id, [photo('a.jpg', 'edit-2'), photo('b.jpg', 'edit-3')], { category: 'other' }, echo())
+    if (!added.ok) throw new Error('setup failed')
+
+    const pushed: OutboxOp[][] = []
+    const adapter: SyncAdapter = {
+      name: 'test',
+      async push(ops) {
+        pushed.push(ops)
+        return { ok: ops.map((o) => o.id), failed: [] }
+      },
+    }
+    const engine = createSyncEngine(db, adapter)
+    await engine.flush()
+    pushed.length = 0
+
+    setOnline(false)
+    for (const doc of added.added) {
+      expect((await updateDocument(db, doc.id, { category: 'invoice' })).ok).toBe(true)
+    }
+    expect(await db.outbox.count()).toBe(2)
+
+    setOnline(true)
+    await engine.flush()
+    expect(pushed.flat()).toHaveLength(2)
     expect(await db.outbox.count()).toBe(0)
   })
 })
