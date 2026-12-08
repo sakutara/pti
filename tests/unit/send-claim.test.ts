@@ -5,7 +5,7 @@ import type { Claim, ClaimStatus } from '../../src/domain/claim-types'
 import type { DocumentRecord } from '../../src/domain/document-types'
 import type { Person } from '../../src/domain/types'
 import { listClaimEvents } from '../../src/data/claims-repo'
-import { readUnsavedGmailSend, sendClaimByGmail } from '../../src/data/send-claim'
+import { markSentByMailto, markSubmittedAfterSend, readUnsavedGmailSend, sendClaimByGmail } from '../../src/data/send-claim'
 import { sendMessage, GmailError, TokenExpiredError } from '../../src/lib/gmail'
 import { accessToken, gmailSession, invalidateToken } from '../../src/data/gmail-session'
 import { setOnline } from '../setup'
@@ -336,5 +336,111 @@ describe('claim-submission.gmail.success: no double send', () => {
     const again = await sendClaimByGmail(db, CLAIM, emailInput())
     expect(again).toEqual({ ok: false, error: 'send.notReady' })
     expect(sendMessage).toHaveBeenCalledTimes(1)
+  })
+})
+
+async function seedReopened(db: AppDB, supplementText: string | null) {
+  await seed(db, 'need_info')
+  await db.claims.put({
+    ...claim('need_info'),
+    supplementText,
+    rejectionReason: 'Thiếu chẩn đoán',
+    approvedAmount: 100000,
+    submittedAt: 1,
+    lastSubmittedFileIds: ['photo-1-file', 'photo-2-file'],
+  })
+}
+
+async function submittedNote(db: AppDB): Promise<string | undefined> {
+  return (await listClaimEvents(db, CLAIM))[0]?.note
+}
+
+describe('claim-tracking.reapply.after-send: a reopened claim sent again clears its temporary fields', () => {
+  it('claim-tracking.reapply.after-send: a Gmail send writes submitted, a new submittedAt, clears supplementText, rejectionReason and approvedAmount, and the note is the trimmed supplement text', async () => {
+    const db = freshDb()
+    await seedReopened(db, '  Mã chẩn đoán đúng là J02.9 \n')
+    vi.mocked(sendMessage).mockResolvedValue({ id: 'm7', threadId: 't7' })
+
+    const before = Date.now()
+    const result = await sendClaimByGmail(db, CLAIM, emailInput())
+    expect(result.ok).toBe(true)
+
+    const saved = await db.claims.get(CLAIM)
+    expect(saved).toMatchObject({
+      status: 'submitted',
+      supplementText: null,
+      rejectionReason: null,
+      approvedAmount: null,
+      sentVia: 'gmail',
+    })
+    expect(saved?.submittedAt).toBeGreaterThanOrEqual(before)
+    expect(await submittedNote(db)).toBe('Mã chẩn đoán đúng là J02.9')
+  })
+
+  it('claim-tracking.reapply.after-send: a retried status write after a failed save clears the same fields and keeps the note', async () => {
+    const db = freshDb()
+    await seedReopened(db, 'Mã chẩn đoán đúng là J02.9')
+    vi.mocked(sendMessage).mockResolvedValue({ id: 'm8', threadId: 't8' })
+    vi.spyOn(db.claims, 'put').mockRejectedValueOnce(new Error('disk full'))
+
+    expect((await sendClaimByGmail(db, CLAIM, emailInput())).ok).toBe(false)
+    const retried = await markSubmittedAfterSend(db, CLAIM)
+    expect(retried.ok).toBe(true)
+
+    expect(await db.claims.get(CLAIM)).toMatchObject({
+      status: 'submitted',
+      supplementText: null,
+      rejectionReason: null,
+      approvedAmount: null,
+    })
+    expect(await submittedNote(db)).toBe('Mã chẩn đoán đúng là J02.9')
+    expect(sendMessage).toHaveBeenCalledTimes(1)
+  })
+
+  it('claim-tracking.reapply.after-send: a mailto send writes the same cleared fields and the trimmed note', async () => {
+    const db = freshDb()
+    await seedReopened(db, ' Mã chẩn đoán đúng là J02.9 ')
+
+    const before = Date.now()
+    const result = await markSentByMailto(db, CLAIM)
+    expect(result.ok).toBe(true)
+
+    const saved = await db.claims.get(CLAIM)
+    expect(saved).toMatchObject({
+      status: 'submitted',
+      supplementText: null,
+      rejectionReason: null,
+      approvedAmount: null,
+      sentVia: 'mailto',
+    })
+    expect(saved?.submittedAt).toBeGreaterThanOrEqual(before)
+    expect(await submittedNote(db)).toBe('Mã chẩn đoán đúng là J02.9')
+  })
+})
+
+describe('claim-submission.supplement.text-only: the submit record for a text-only supplement', () => {
+  it('claim-submission.supplement.text-only: a need_info claim sent by mailto with text is recorded submitted with the text as the event note and supplementText null', async () => {
+    const db = freshDb()
+    await seedReopened(db, 'Mã chẩn đoán đúng là J02.9')
+
+    await markSentByMailto(db, CLAIM)
+
+    expect(await db.claims.get(CLAIM)).toMatchObject({ status: 'submitted', supplementText: null })
+    const events = await listClaimEvents(db, CLAIM)
+    expect(events).toHaveLength(1)
+    expect(events[0]).toMatchObject({ status: 'submitted', note: 'Mã chẩn đoán đúng là J02.9' })
+  })
+
+  it('claim-submission.supplement.text-only: a blank supplement text gives an empty event note on every submit path', async () => {
+    const db = freshDb()
+    await seedReopened(db, '   ')
+    await markSentByMailto(db, CLAIM)
+    expect(await submittedNote(db)).toBe('')
+
+    const gmailDb = freshDb()
+    await seedReopened(gmailDb, null)
+    vi.mocked(sendMessage).mockResolvedValue({ id: 'm9', threadId: 't9' })
+    expect((await sendClaimByGmail(gmailDb, CLAIM, emailInput())).ok).toBe(true)
+    expect(await submittedNote(gmailDb)).toBe('')
   })
 })
