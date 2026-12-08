@@ -16,6 +16,7 @@ import { StepInvoices } from './StepInvoices'
 import { StepReview } from './StepReview'
 import { StepTreatment } from './StepTreatment'
 import { StepType } from './StepType'
+import { SupplementPanel } from './SupplementPanel'
 
 export interface StepCheckProps {
   /** The claim with the pending answers applied. */
@@ -88,6 +89,7 @@ export function StepCheck({
 
   return (
     <div class="flex flex-col gap-8">
+      <SupplementPanel claim={claim} editable={fieldsEditable} onChange={onChange} />
       <section id="claim-section-type">
         <StepType
           memberType={person?.memberType ?? null}
