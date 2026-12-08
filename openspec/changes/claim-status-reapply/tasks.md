@@ -153,7 +153,7 @@ hồ sơ và người được BH; Q6 `scan-first-claims` đã archive). Hợp �
 
 ## 5. E2E
 
-- [ ] 5.1 E2E sửa kết quả ghi nhầm
+- [x] 5.1 E2E sửa kết quả ghi nhầm
   - Scenarios: claim-tracking.correct.rejected-to-approved, claim-tracking.correct.layout.narrow, claim-tracking.correct.layout.wide
   - Files: tests/e2e/claims.spec.ts
   - Test: npx playwright test tests/e2e/claims.spec.ts --trace off
