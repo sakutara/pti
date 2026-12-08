@@ -53,7 +53,7 @@ Quy ước chung cho mọi task:
 
 ## 3. Repo theo hồ sơ
 
-- [ ] 3.1 `addClaimFiles` (ghi `claimId` cùng transaction)
+- [x] 3.1 `addClaimFiles` (ghi `claimId` cùng transaction)
   - Scenarios: document-library.add.capture, document-library.add.upload-many, document-library.add.einvoice-pdf, document-library.add.protected-pdf, document-library.add.unreadable, document-library.add.duplicate, document-library.add.other-claim, document-library.add.locked, document-library.add.offline, document-library.add.resync, document-library.edit.offline, document-library.edit.resync, document-ocr.queue.offline, document-ocr.queue.resync, document-ocr.queue.claim-pages
   - Files: src/data/claims-repo.ts, src/data/documents-repo.ts, tests/unit/claims-repo.test.ts, tests/unit/documents-repo.test.ts
   - Test: npx vitest run tests/unit/claims-repo.test.ts tests/unit/documents-repo.test.ts tests/unit/ocr-queue.test.ts
