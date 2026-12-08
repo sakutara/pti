@@ -9,7 +9,7 @@ Quy ước chung cho mọi task:
 
 ## 1. Nền
 
-- [ ] 1.1 Thêm toàn bộ chuỗi mới và hai mã lỗi
+- [x] 1.1 Thêm toàn bộ chuỗi mới và hai mã lỗi
   - Scenarios: app-shell.i18n.no-missing-keys
   - Files: src/i18n/vi.ts, tests/unit/i18n.test.tsx
   - Test: npx vitest run tests/unit/i18n.test.tsx
