@@ -79,6 +79,8 @@ function claimOf(over: Partial<Claim> = {}): Claim {
     rejectionReason: null,
     submittedAt: null,
     bundleFileIds: [],
+    archivedAt: null,
+    archivedDocuments: [],
     wizardStep: 5,
     sentVia: null,
     gmailThreadId: null,
@@ -127,21 +129,21 @@ describe('claims.list', () => {
       claimOf({ status: 'paid', treatmentDate: '2026-09-10', totalClaimed: 400000, approvedAmount: 400000 }),
     ])
     render(<ClaimsPage today={TODAY} />)
-    await screen.findByRole('link', { name: /Đã chi trả/ })
+    await screen.findByRole('link', { name: /Đã gửi/ })
 
     fireEvent.click(screen.getByRole('button', { name: 'Đang xử lý' }))
 
-    await waitFor(() => expect(screen.queryByRole('link', { name: /Đã chi trả/ })).toBeNull())
-    expect(screen.queryByRole('link', { name: /Đang soạn/ })).toBeNull()
+    await waitFor(() => expect(screen.queryByRole('link', { name: /Đang soạn/ })).toBeNull())
+    expect(screen.queryByRole('link', { name: /Đã chi trả/ })).toBeNull()
     expect(screen.getByRole('link', { name: /Đã gửi/ })).toBeInTheDocument()
     expect(screen.getByRole('link', { name: /Cần bổ sung/ })).toBeInTheDocument()
   })
 
   it('claims.list.filter-toggle: status chips are text toggles with aria-pressed, no icon, and a pressed style', async () => {
     render(<ClaimsPage today={TODAY} />)
-    const all = await screen.findByRole('button', { name: 'Tất cả' })
+    const active = await screen.findByRole('button', { name: 'Đang hoạt động' })
     const drafting = screen.getByRole('button', { name: 'Đang soạn' })
-    expect(all).toHaveAttribute('aria-pressed', 'true')
+    expect(active).toHaveAttribute('aria-pressed', 'true')
     expect(drafting).toHaveAttribute('aria-pressed', 'false')
     expect(drafting.querySelector('svg')).toBeNull()
     expect(drafting.className).toContain('aria-pressed:bg-accent')
@@ -149,18 +151,121 @@ describe('claims.list', () => {
     fireEvent.click(drafting)
 
     expect(drafting).toHaveAttribute('aria-pressed', 'true')
-    expect(all).toHaveAttribute('aria-pressed', 'false')
+    expect(active).toHaveAttribute('aria-pressed', 'false')
+  })
+
+  it('claims.list.default-active: the page presses "Đang hoạt động" and lists only the draft, submitted, approved and partially approved claims', async () => {
+    await db.claims.bulkPut([
+      claimOf({ status: 'draft', treatmentDate: '2026-11-21' }),
+      claimOf({ status: 'submitted', treatmentDate: '2026-11-02', totalClaimed: 750000, submittedAt: at(2026, 11, 2) }),
+      claimOf({ status: 'approved', treatmentDate: '2026-10-25', totalClaimed: 500000, submittedAt: at(2026, 10, 26) }),
+      claimOf({ status: 'partially_approved', treatmentDate: '2026-10-20', totalClaimed: 400000, submittedAt: at(2026, 10, 21) }),
+      claimOf({ status: 'rejected', treatmentDate: '2026-10-10', totalClaimed: 300000, submittedAt: at(2026, 10, 11) }),
+      claimOf({ status: 'paid', treatmentDate: '2026-09-10', totalClaimed: 400000, approvedAmount: 400000 }),
+    ])
+    render(<ClaimsPage today={TODAY} />)
+
+    expect(await screen.findByRole('button', { name: 'Đang hoạt động' })).toHaveAttribute('aria-pressed', 'true')
+    await screen.findByRole('link', { name: /Đang soạn/ })
+    expect(screen.getAllByRole('link')).toHaveLength(4)
+    expect(screen.queryByRole('link', { name: /Từ chối/ })).toBeNull()
+    expect(screen.queryByRole('link', { name: /Đã chi trả/ })).toBeNull()
+  })
+
+  it('claims.list.no-all: the status chips are exactly the five groups, with no "Tất cả" chip', async () => {
+    render(<ClaimsPage today={TODAY} />)
+    const group = await screen.findByRole('group', { name: 'Nhóm trạng thái' })
+    const chips = within(group)
+      .getAllByRole('button')
+      .map((chip) => chip.textContent)
+    expect(chips).toEqual(['Đang hoạt động', 'Đang soạn', 'Đang xử lý', 'Bị từ chối', 'Đã xong'])
+  })
+
+  it('claims.list.done: "Đã xong" lists only the paid claim, and its row opens the detail', async () => {
+    const paid = claimOf({ status: 'paid', treatmentDate: '2026-09-10', totalClaimed: 400000, approvedAmount: 400000 })
+    await db.claims.bulkPut([
+      claimOf({ status: 'approved', treatmentDate: '2026-10-25', totalClaimed: 500000, submittedAt: at(2026, 10, 26) }),
+      claimOf({ status: 'rejected', treatmentDate: '2026-10-10', totalClaimed: 300000, submittedAt: at(2026, 10, 11) }),
+      paid,
+    ])
+    render(<ClaimsPage today={TODAY} />)
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Đã xong' }))
+
+    await waitFor(() => expect(screen.getAllByRole('link')).toHaveLength(1))
+    expect(screen.getByRole('link', { name: /Đã chi trả/ })).toHaveAttribute('href', `#/claims/${paid.id}`)
+  })
+
+  it('claims.list.rejected: "Bị từ chối" lists only the rejected claim, whose detail offers "Sửa và nộp lại"', async () => {
+    const rejected = claimOf({ status: 'rejected', totalClaimed: 300000, submittedAt: at(2026, 10, 11), rejectionReason: 'Hết hạn' })
+    await db.claims.bulkPut([claimOf({ status: 'draft' }), rejected, claimOf({ status: 'paid', totalClaimed: 400000, approvedAmount: 400000 })])
+    openDetail(rejected.id)
+    render(<ClaimsPage today={TODAY} />)
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Bị từ chối' }))
+
+    await waitFor(() => expect(screen.getAllByRole('link')).toHaveLength(1))
+    expect(screen.getByRole('link', { name: /Từ chối/ })).toHaveAttribute('href', `#/claims/${rejected.id}`)
+    expect(screen.getByRole('button', { name: 'Sửa và nộp lại' })).toBeInTheDocument()
+  })
+
+  it('claims.list.archived-mark: an archived paid claim is listed under "Đã xong" with the mark "Đã lưu trữ"', async () => {
+    await db.claims.put(
+      claimOf({ status: 'paid', totalClaimed: 400000, approvedAmount: 400000, archivedAt: now(), archivedDocuments: [] }),
+    )
+    render(<ClaimsPage today={TODAY} />)
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Đã xong' }))
+
+    expect(await screen.findByText('Đã lưu trữ')).toBeInTheDocument()
+  })
+
+  it('claims.list.default-active: with no claims at all the active list says "Chưa có hồ sơ nào."', async () => {
+    render(<ClaimsPage today={TODAY} />)
+
+    expect(await screen.findByText('Chưa có hồ sơ nào.')).toBeInTheDocument()
+  })
+
+  it('claims.list.default-active: when the active list is empty but claims exist, it says "Không có hồ sơ phù hợp bộ lọc."', async () => {
+    await db.claims.put(claimOf({ status: 'paid', totalClaimed: 400000, approvedAmount: 400000 }))
+    render(<ClaimsPage today={TODAY} />)
+
+    expect(await screen.findByText('Không có hồ sơ phù hợp bộ lọc.')).toBeInTheDocument()
+  })
+
+  it('claims.status-text.list: the status chips and each claim row are marked select-none', async () => {
+    await db.claims.put(claimOf({ status: 'submitted', totalClaimed: 750000, submittedAt: at(2026, 11, 2) }))
+    render(<ClaimsPage today={TODAY} />)
+
+    const row = await screen.findByRole('link', { name: /Đã gửi/ })
+    expect(row.className).toContain('select-none')
+    const chips = within(screen.getByRole('group', { name: 'Nhóm trạng thái' })).getAllByRole('button')
+    for (const chip of chips) expect(chip.className).toContain('select-none')
   })
 
   it('claims.list.delete-draft: deleting a draft after confirmation soft-deletes it and returns its documents', async () => {
     const draft = claimOf({ status: 'draft' })
     await db.claims.put(draft)
+    const file = {
+      id: newId(),
+      ownerType: 'document' as const,
+      ownerId: draft.id,
+      kind: 'document' as const,
+      mime: 'image/jpeg',
+      blob: new Blob([]),
+      bytes: 2202009,
+      sha256: 'x',
+      createdAt: now(),
+      updatedAt: now(),
+      deleted: 0 as const,
+    }
+    await db.files.put(file)
     const doc: DocumentRecord = {
       id: newId(),
       personId: holder.id,
       claimId: draft.id,
       category: 'prescription',
-      fileIds: [],
+      fileIds: [file.id],
       docDate: null,
       amount: null,
       amountSource: null,
@@ -178,7 +283,9 @@ describe('claims.list', () => {
     render(<ClaimsPage today={TODAY} />)
 
     fireEvent.click(await screen.findByRole('button', { name: 'Xóa hồ sơ nháp' }))
-    expect(screen.getByText('Xóa hồ sơ nháp này? Chứng từ sẽ trở về kho.')).toBeInTheDocument()
+    expect(
+      await screen.findByText('Xóa hồ sơ nháp này cùng 1 chứng từ (2,1 MB)? Ảnh đã chụp sẽ bị xóa, không khôi phục được.'),
+    ).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: 'Xóa hồ sơ' }))
 
     await vi.waitFor(async () => {
