@@ -182,4 +182,62 @@ describe('app-shell.i18n', () => {
       'Hồ sơ đang cần bổ sung: sửa được thông tin (trừ loại hồ sơ) và thêm chứng từ, trạng thái giữ nguyên.',
     )
   })
+
+  it('app-shell.i18n.no-missing-keys: claims-active-docs strings (W1-W7) and error codes are exact', () => {
+    const expected: Record<string, string> = {
+      // W1 claim list chips and archived badge
+      'claim.group.active': 'Đang hoạt động',
+      'claim.group.rejected': 'Bị từ chối',
+      'claim.archived.label': 'Đã lưu trữ',
+      'claim.archived.on': 'Đã lưu trữ ngày {date}',
+      // W2 end actions, archive/delete confirms, archived documents heading, draft delete
+      'claim.end.archive': 'Lưu trữ hồ sơ',
+      'claim.end.delete': 'Xóa hồ sơ',
+      'claim.end.archiveYes': 'Lưu trữ',
+      'claim.end.archiveConfirm':
+        'Xóa {count} chứng từ và tệp đã dựng ({size}), chỉ giữ thông tin hồ sơ và dòng thời gian. Không khôi phục được, kể cả từ bản sao lưu.',
+      'claim.end.deleteYes': 'Xóa hẳn',
+      'claim.end.deleteConfirm': 'Xóa hẳn hồ sơ này, dòng thời gian và {count} chứng từ ({size}). Không khôi phục được.',
+      'claim.end.rejectedNote': 'Hồ sơ sẽ không nộp lại được nữa.',
+      'claim.docs.archivedTitle': 'Chứng từ (đã xóa ảnh khi lưu trữ)',
+      'claim.list.deleteDraftWithDocs':
+        'Xóa hồ sơ nháp này cùng {count} chứng từ ({size})? Ảnh đã chụp sẽ bị xóa, không khôi phục được.',
+      'claim.list.deleteDraftNoDocs': 'Xóa hồ sơ nháp này? Không khôi phục được.',
+      // W3 document viewer
+      'documents.viewer.counter': 'Trang {n} / {total} · CT {doc} / {docs}',
+      'documents.viewer.previous': 'Trang trước',
+      'documents.viewer.next': 'Trang sau',
+      'documents.viewer.open': 'Xem {name}',
+      'documents.viewer.unreadable': 'Không mở được trang này.',
+      // W4 check step: pages, invoices
+      'claim.pages.removeConfirm': 'Xóa trang này khỏi hồ sơ?',
+      'claim.invoices.delete': 'Xóa hóa đơn',
+      'claim.invoices.candidates': 'Số tiền đọc được:',
+      'claim.invoices.candidateLabeled': 'có nhãn tổng tiền',
+      'claim.invoices.candidateUnlabeled': 'không rõ nhãn',
+      'claim.invoices.dateLabel': 'Ngày hóa đơn {n}',
+      // W5 cleanup notices, W6 cleanup log
+      'documents.cleanup.title': 'Chứng từ cũ không thuộc hồ sơ nào',
+      'documents.cleanup.body':
+        'Có {count} chứng từ cũ không thuộc hồ sơ nào ({size}). Ứng dụng sẽ tự xóa chúng; đã xóa thì không khôi phục được.',
+      'documents.cleanup.backup': 'Sao lưu trước',
+      'documents.cleanup.deleteNow': 'Xóa ngay',
+      'documents.cleanup.removedNotice': 'Đã tự xóa {count} chứng từ cũ không thuộc hồ sơ nào.',
+      'documents.cleanup.restorePending': 'Có {count} chứng từ cũ không thuộc hồ sơ nào; xem Trang chủ.',
+      'documents.cleanup.log': 'Lần tự dọn gần nhất: {date} · {count} chứng từ',
+      // W7 PDF page picker for card scan
+      'cardScan.pdf.title': 'Chọn trang có thẻ',
+      'cardScan.pdf.hint': 'Có thể chọn ảnh hoặc tệp PDF thẻ điện tử.',
+      'cardScan.pdf.use': 'Dùng trang này',
+      'cardScan.pdf.counter': 'Trang {n} / {total}',
+      'cardScan.pdf.alt': 'Trang {n}',
+      // Error codes (new in this change)
+      'error.claimArchived': 'Hồ sơ đã lưu trữ nên không sửa được.',
+      'error.claimNotCompleted': 'Chỉ lưu trữ được hồ sơ đã chi trả hoặc đã bị từ chối.',
+    }
+    for (const [key, value] of Object.entries(expected)) {
+      expect(messages, key).toHaveProperty([key])
+      expect(messages[key as keyof typeof messages], key).toBe(value)
+    }
+  })
 })
