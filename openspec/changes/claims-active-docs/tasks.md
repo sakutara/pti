@@ -61,7 +61,7 @@ Quy ước chung cho mọi task:
   - UI: —
   - Done when: đúng contract; kiểm khóa hồ sơ và ghi `claimId` trong cùng transaction với tệp; trùng sha256 chỉ tính trong hồ sơ; bytes đã dựng bị bỏ và tổng tính lại như `attachDocuments` hiện làm; `addFiles` vẫn export cho repo/test, hành vi cũ không đổi
 
-- [ ] 3.2 `removeClaimDocuments` và `deleteDraft` xóa chứng từ
+- [x] 3.2 `removeClaimDocuments` và `deleteDraft` xóa chứng từ
   - Scenarios: document-library.remove.confirm, document-library.remove.need-info, document-library.remove.offline, document-library.remove.resync, document-library.remove.locked, document-library.remove.not-in-claim, claims.invoices.remove, claims.docs.detach, claims.list.delete-draft, claims.list.delete-draft-resync
   - Files: src/data/claims-repo.ts, tests/unit/claims-repo.test.ts
   - Test: npx vitest run tests/unit/claims-repo.test.ts
