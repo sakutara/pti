@@ -121,7 +121,7 @@ hồ sơ và người được BH; Q6 `scan-first-claims` đã archive). Hợp �
 
 ## 4. Wizard
 
-- [ ] 4.1 Access `supplement`: sửa trường khi bổ sung, không đọc đè
+- [x] 4.1 Access `supplement`: sửa trường khi bổ sung, không đọc đè
   - Scenarios: claim-submission.supplement.fields, claim-submission.supplement.no-reread
   - Files: src/pages/ClaimWizard.tsx, src/ui/wizard/StepCheck.tsx, src/ui/wizard/StepReading.tsx, tests/unit/claim-wizard.test.tsx
   - Test: npx vitest run tests/unit/claim-wizard.test.tsx
