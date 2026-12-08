@@ -5,7 +5,14 @@ import { now } from '../db/db'
 import { buildMime, MimeError, type MimeAttachment } from '../lib/mime'
 import { GmailError, sendMessage, TokenExpiredError } from '../lib/gmail'
 import { accessToken, gmailSession, invalidateToken } from './gmail-session'
-import { getClaim, listClaimDocuments, setStatus, type ClaimResult, type StatusFields } from './claims-repo'
+import {
+  getClaim,
+  listClaimDocuments,
+  setStatus,
+  unsavedKey,
+  type ClaimResult,
+  type StatusFields,
+} from './claims-repo'
 import { getStoredFile, storeClaimBundle } from './files-repo'
 import { applicableRequirements, missingRequired } from '../domain/requirements'
 import { buildClaimFormData, missingFields, type ClaimFormData, type FormFieldKey } from '../domain/claim-form'
@@ -51,8 +58,6 @@ export interface UnsavedGmailSend {
   threadId: string
   at: number
 }
-
-const unsavedKey = (claimId: string) => `gmailSentUnsaved:${claimId}`
 
 function isUnsavedGmailSend(value: unknown): value is UnsavedGmailSend {
   if (typeof value !== 'object' || value === null) return false
