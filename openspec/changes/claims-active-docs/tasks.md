@@ -35,7 +35,7 @@ Quy ước chung cho mọi task:
 
 ## 2. Xóa giải phóng bytes
 
-- [ ] 2.1 `purgeFiles` và các đường xóa tệp dùng nó
+- [x] 2.1 `purgeFiles` và các đường xóa tệp dùng nó
   - Scenarios: document-library.purge.tombstone, document-library.cleanup.card-files
   - Files: src/data/files-repo.ts, src/data/documents-repo.ts, tests/unit/files-repo.test.ts, tests/unit/documents-repo.test.ts
   - Test: npx vitest run tests/unit/files-repo.test.ts tests/unit/documents-repo.test.ts
