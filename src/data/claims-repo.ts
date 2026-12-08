@@ -423,6 +423,7 @@ export async function deleteDraft(db: AppDB, claimId: string): Promise<RepoResul
       await db.documents.put(next)
       await enqueue(db, { type: 'document.delete', entity: 'document', entityId: doc.id, payload: { id: doc.id } })
     }
+    await purgeFiles(db, claim.bundleFileIds, t)
 
     await db.claims.put({ ...claim, deleted: 1, updatedAt: t })
     await enqueue(db, { type: 'claim.delete', entity: 'claim', entityId: claimId, payload: { id: claimId } })

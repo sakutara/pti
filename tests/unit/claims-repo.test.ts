@@ -1098,6 +1098,55 @@ describe('claims.list: listing, status and deleting drafts', () => {
     expect(await getClaim(db, claim.id)).toMatchObject({ status: 'submitted', deleted: 0 })
   })
 
+  it.each(['need_info', 'approved'] as const)(
+    'claims.list.delete-draft: deleting an unsent %s claim is refused with error.notDraft and changes nothing',
+    async (status) => {
+      const db = freshDb()
+      await seedPersons(db)
+      const claim = await newDraft(db)
+      await attachWithFile(db, claim.id, 'inv-1', 'file-1', { amount: 300000 })
+      await db.claims.put({ ...((await getClaim(db, claim.id)) as Claim), status, submittedAt: null })
+      await db.outbox.clear()
+
+      const claimBefore = await db.claims.get(claim.id)
+      const documentsBefore = await db.documents.toArray()
+      const filesBefore = await db.files.toArray()
+
+      const result = await deleteDraft(db, claim.id)
+      expect(result).toEqual({ ok: false, errors: { status: 'error.notDraft' } })
+
+      expect(await db.claims.get(claim.id)).toEqual(claimBefore)
+      expect(await db.documents.toArray()).toEqual(documentsBefore)
+      expect(await db.files.toArray()).toEqual(filesBefore)
+      expect(await db.outbox.count()).toBe(0)
+    },
+  )
+
+  it('claims.list.delete-draft: deleting a draft purges its built bundle files and keeps other claims and person files', async () => {
+    const db = freshDb()
+    await seedPersons(db)
+    const claim = await newDraft(db)
+    const kept = await newDraft(db)
+    await attachWithFile(db, claim.id, 'inv-1', 'file-1', { amount: 300000 })
+    await db.files.put(bundleFile('built-1', claim.id))
+    await db.files.put(bundleFile('built-other', kept.id))
+    await db.files.put({ ...bundleFile('card-1', HOLDER), ownerType: 'person', ownerId: HOLDER, kind: 'card-front' })
+    await db.claims.put({ ...((await getClaim(db, claim.id)) as Claim), bundleFileIds: ['built-1'] })
+    await db.claims.put({ ...((await getClaim(db, kept.id)) as Claim), bundleFileIds: ['built-other'] })
+    await db.outbox.clear()
+
+    expect((await deleteDraft(db, claim.id)).ok).toBe(true)
+
+    expect(await db.files.get('built-1')).toMatchObject({ deleted: 1, bytes: 0 })
+    expect((await db.files.get('built-1'))?.blob.size).toBe(0)
+    expect(await db.files.get('file-1')).toMatchObject({ deleted: 1, bytes: 0 })
+    expect(await db.files.get('built-other')).toMatchObject({ deleted: 0, bytes: 1 })
+    expect(await db.files.get('card-1')).toMatchObject({ deleted: 0, bytes: 1 })
+    expect(await getClaim(db, kept.id)).toMatchObject({ bundleFileIds: ['built-other'], deleted: 0 })
+    const fileOps = (await db.outbox.toArray()).filter((op) => op.type === 'file.delete').map((op) => op.entityId)
+    expect(fileOps.sort()).toEqual(['built-1', 'file-1'])
+  })
+
   it('claims.list.filter: the in-progress group lists submitted, need_info and approved claims, not paid ones, newest treatment date first', async () => {
     const db = freshDb()
     await seedPersons(db)
