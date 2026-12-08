@@ -66,7 +66,7 @@ hồ sơ và người được BH; Q6 `scan-first-claims` đã archive). Hợp �
   - Depends: 1.4, 2.3
   - UI: —
   - Done when: chỉ từ `rejected` → `draft`, `wizardStep` 2, giữ `rejectionReason`/`submittedAt`/`lastSubmittedFileIds`/`originalsSubmittedAt`, tạo helper `discardBundle` (design.md Decision 5: xóa mềm file bundle, op `file.delete` mỗi file, `bundleFileIds` = [], cùng transaction) và gọi trong `reopenClaim`, sự kiện `draft` note `claim.reapply.noteEvent`; `deleteDraft` với `submittedAt` khác null trả `{ status: 'error.claimSent' }`
-- [ ] 2.3 `updateClaim` cho `need_info`; `supplementText` trong `ClaimPatch` và `StatusFields`
+- [x] 2.3 `updateClaim` cho `need_info`; `supplementText` trong `ClaimPatch` và `StatusFields`
   - Scenarios: claim-submission.supplement.fields, claim-submission.supplement.offline, claim-submission.supplement.resync, claim-tracking.status.need-info-request
   - Files: src/data/claims-repo.ts, tests/unit/claims-repo.test.ts
   - Test: npx vitest run tests/unit/claims-repo.test.ts
