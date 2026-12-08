@@ -5,7 +5,7 @@ import { AppDB } from '../../src/db/db'
 import type { DocumentRecord } from '../../src/domain/document-types'
 import type { Claim } from '../../src/domain/claim-types'
 import type { StoredFile } from '../../src/domain/types'
-import type { Downscale } from '../../src/data/files-repo'
+import { storeClaimBundle, type Downscale } from '../../src/data/files-repo'
 import {
   addFiles,
   addPages,
@@ -592,6 +592,66 @@ describe('document-library.delete.free: softDelete', () => {
     expect(result).toEqual({ ok: false, errors: { claimId: 'error.documentInClaim' } })
     expect((await db.documents.get(doc.id))!.deleted).toBe(0)
     expect(await db.outbox.count()).toBe(outboxBefore)
+  })
+
+  it('document-library.purge.tombstone: softDelete keeps each file record as a tombstone with no bytes', async () => {
+    const db = freshDb()
+    await db.open()
+    const doc = await addOne(db, 'p1.jpg', 'p1')
+    unwrap(await addPages(db, doc.id, [picked('p2.jpg', 'p2')], deps()))
+    const fileIds = (await db.documents.get(doc.id))!.fileIds
+    const before = await Promise.all(fileIds.map((id) => db.files.get(id)))
+
+    unwrap(await softDelete(db, doc.id))
+
+    for (const [i, id] of fileIds.entries()) {
+      const record = await db.files.get(id)
+      expect(record).toBeDefined()
+      expect(record!.deleted).toBe(1)
+      expect(record!.bytes).toBe(0)
+      expect((record!.blob as Blob).size).toBe(0)
+      expect(record!.sha256).toBe(before[i]!.sha256)
+      expect(record!.mime).toBe(before[i]!.mime)
+    }
+  })
+})
+
+describe('document-library.purge: bundle files are tombstoned with their bytes emptied', () => {
+  it('document-library.purge.tombstone: a discarded bundle keeps its file records and empties their bytes', async () => {
+    const db = freshDb()
+    await db.open()
+    await claimWithBuiltBundle(db, 'need_info')
+
+    unwrap(await updateDocument(db, 'inv-1', { amount: 450000 }))
+
+    expect(await db.claims.get('claim-1')).toMatchObject({ bundleFileIds: [] })
+    for (const id of ['bundle-1', 'bundle-2']) {
+      const record = await db.files.get(id)
+      expect(record).toBeDefined()
+      expect(record!.deleted).toBe(1)
+      expect(record!.bytes).toBe(0)
+      expect((record!.blob as Blob).size).toBe(0)
+    }
+  })
+
+  it('document-library.purge.tombstone: storeClaimBundle empties the previous bundle and keeps its records', async () => {
+    const db = freshDb()
+    await db.open()
+    await claimWithBuiltBundle(db, 'draft')
+
+    const result = await storeClaimBundle(db, 'claim-1', [{ bytes: new Uint8Array([1, 2, 3]) }])
+
+    expect(result.ok).toBe(true)
+    for (const id of ['bundle-1', 'bundle-2']) {
+      const record = await db.files.get(id)
+      expect(record).toBeDefined()
+      expect(record!.deleted).toBe(1)
+      expect(record!.bytes).toBe(0)
+      expect((record!.blob as Blob).size).toBe(0)
+    }
+    const fresh = result.ok ? result.fileIds : []
+    expect(fresh).toHaveLength(1)
+    expect((await db.files.get(fresh[0]))!.deleted).toBe(0)
   })
 })
 

@@ -1,9 +1,10 @@
-import { describe, it, expect, afterEach, beforeEach } from 'vitest'
+import { describe, it, expect, afterEach, beforeEach, beforeAll, afterAll, vi } from 'vitest'
 import Dexie from 'dexie'
+import { Blob as NodeBlob } from 'node:buffer'
 import { AppDB } from '../../src/db/db'
 import type { Person } from '../../src/domain/types'
 import { sha256 } from '../../src/lib/image'
-import { saveImage, getBlob, softDeleteFile, type Downscale } from '../../src/data/files-repo'
+import { saveImage, getBlob, softDeleteFile, purgeFiles, type Downscale } from '../../src/data/files-repo'
 
 const opened: AppDB[] = []
 const names: string[] = []
@@ -219,6 +220,85 @@ describe('account.card.capture / account.card.replace: files-repo', () => {
     expect(ops[0].type).toBe('file.delete')
     expect(ops[0].payload).toEqual({ id: stored.id })
     expect(await getBlob(db, stored.id)).toBeUndefined()
+  })
+})
+
+describe('document-library.purge: purgeFiles and softDeleteFile', () => {
+  // fake-indexeddb keeps Node's native Blob intact but drops jsdom Blob bytes (see documents-repo.test.ts).
+  beforeAll(() => vi.stubGlobal('Blob', NodeBlob))
+  afterAll(() => vi.unstubAllGlobals())
+
+  it('document-library.purge.tombstone: purgeFiles keeps the record and empties its bytes, and leaves other files alone', async () => {
+    const db = freshDb()
+    await db.open()
+    const target = await saveImage(db, { type: 'document', id: 'doc-1' }, 'document', bigJpeg(), {
+      downscale: fakeDownscale('doc-target'),
+    })
+    const other = await saveImage(db, { type: 'document', id: 'doc-2' }, 'document', bigJpeg(), {
+      downscale: fakeDownscale('doc-other'),
+    })
+    await db.outbox.clear()
+
+    await purgeFiles(db, [target.id], 5000)
+
+    const record = await db.files.get(target.id)
+    expect(record).toBeDefined()
+    expect(record!.deleted).toBe(1)
+    expect(record!.bytes).toBe(0)
+    expect(record!.updatedAt).toBe(5000)
+    expect((record!.blob as Blob).size).toBe(0)
+    expect(record!.sha256).toBe(target.sha256)
+    expect(record!.mime).toBe(target.mime)
+    const ops = await db.outbox.toArray()
+    expect(ops).toHaveLength(1)
+    expect(ops[0].type).toBe('file.delete')
+    expect(ops[0].payload).toEqual({ id: target.id })
+
+    const kept = await db.files.get(other.id)
+    expect(kept!.deleted).toBe(0)
+    expect(kept!.bytes).toBe(other.bytes)
+    expect((kept!.blob as Blob).size).toBe(other.bytes)
+  })
+
+  it('document-library.cleanup.card-files: purgeFiles leaves live and replaced card files unchanged, bytes included, with no op', async () => {
+    const db = freshDb()
+    await db.open()
+    await db.persons.put(seedPerson())
+    const first = await saveImage(db, { type: 'person', id: PERSON_ID }, 'card-front', bigJpeg(), {
+      downscale: fakeDownscale('front-1'),
+    })
+    const live = await saveImage(db, { type: 'person', id: PERSON_ID }, 'card-front', bigJpeg(), {
+      downscale: fakeDownscale('front-2'),
+    })
+    const before = await db.files.toArray()
+    await db.outbox.clear()
+
+    await purgeFiles(db, [first.id, live.id], 9000)
+
+    const after = await db.files.toArray()
+    expect(after).toEqual(before)
+    expect(await db.outbox.count()).toBe(0)
+    expect((await db.files.get(live.id))!.bytes).toBe(live.bytes)
+    expect((await db.files.get(first.id))!.deleted).toBe(1)
+    expect((await db.files.get(first.id))!.bytes).toBe(first.bytes)
+  })
+
+  it('document-library.purge.tombstone: softDeleteFile empties the bytes of a document file', async () => {
+    const db = freshDb()
+    await db.open()
+    const stored = await saveImage(db, { type: 'document', id: 'doc-1' }, 'document', bigJpeg(), {
+      downscale: fakeDownscale('doc-1'),
+    })
+    await db.outbox.clear()
+
+    await softDeleteFile(db, stored.id)
+
+    const record = await db.files.get(stored.id)
+    expect(record!.deleted).toBe(1)
+    expect(record!.bytes).toBe(0)
+    expect((record!.blob as Blob).size).toBe(0)
+    expect(record!.sha256).toBe(stored.sha256)
+    expect((await db.outbox.toArray()).map((op) => op.type)).toEqual(['file.delete'])
   })
 })
 

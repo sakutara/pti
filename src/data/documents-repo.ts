@@ -9,7 +9,7 @@ import { todayIso } from '../lib/dates'
 import { extractTotal } from '../domain/receipt-amount'
 import { extractDate } from '../domain/receipt-date'
 import { classifyDocument } from '../domain/doc-classify'
-import { discardBundle, type Downscale } from './files-repo'
+import { discardBundle, purgeFiles, type Downscale } from './files-repo'
 import { claimTotal, recomputeClaimTotal } from './claim-totals'
 import type { Claim } from '../domain/claim-types'
 
@@ -498,12 +498,7 @@ export async function softDelete(
     if (doc.claimId !== null) return { ok: false, errors: { claimId: 'error.documentInClaim' } }
 
     const t = now()
-    for (const fileId of doc.fileIds) {
-      const file = await db.files.get(fileId)
-      if (!file || file.deleted === 1) continue
-      await db.files.update(fileId, { deleted: 1, updatedAt: t })
-      await enqueue(db, { type: 'file.delete', entity: 'file', entityId: fileId, payload: { id: fileId } })
-    }
+    await purgeFiles(db, doc.fileIds, t)
     await db.documents.put({ ...doc, deleted: 1, updatedAt: t })
     await enqueue(db, { type: 'document.delete', entity: 'document', entityId: id, payload: { id } })
     return { ok: true }
