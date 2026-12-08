@@ -814,7 +814,7 @@ describe('claims.docs: documents step', () => {
 })
 
 describe('claims.wizard.pages: pages of the claim on the check step', () => {
-  it('claims.wizard.pages: removing a page detaches it from the claim and deletes it', async () => {
+  it('claims.wizard.pages: removing a page after the inline confirmation deletes it and keeps the claim', async () => {
     const claim = await seedClaim({ wizardStep: 2 })
     const page = await seedDoc({ claimId: claim.id, category: 'prescription', ocrStatus: 'pending', fileIds: ['file-1'] })
     setRoute(`/claims/${claim.id}/edit`)
@@ -822,9 +822,10 @@ describe('claims.wizard.pages: pages of the claim on the check step', () => {
 
     expect(await screen.findByText('Chờ đọc')).toBeInTheDocument()
     fireEvent.click(await screen.findByRole('button', { name: 'Bỏ trang Đơn thuốc' }))
+    fireEvent.click(within(screen.getByRole('group', { name: 'Bỏ trang Đơn thuốc' })).getByRole('button', { name: 'Xóa' }))
 
     await waitFor(async () => {
-      expect(await db.documents.get(page.id)).toMatchObject({ claimId: null, deleted: 1 })
+      expect(await db.documents.get(page.id)).toMatchObject({ claimId: claim.id, deleted: 1 })
     })
   })
 })

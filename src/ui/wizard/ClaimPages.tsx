@@ -1,15 +1,18 @@
 import { useState } from 'preact/hooks'
-import { detachDocuments, listClaimDocuments } from '../../data/claims-repo'
-import { softDelete, updateDocument } from '../../data/documents-repo'
+import { listClaimDocuments, removeClaimDocuments } from '../../data/claims-repo'
+import { requestOcr, updateDocument } from '../../data/documents-repo'
+import { startOcrQueue } from '../../data/ocr-queue'
 import { db } from '../../db/db'
 import { DOC_CATEGORIES, type DocCategory, type DocumentRecord } from '../../domain/document-types'
 import { t } from '../../i18n'
 import { categoryLabel, documentName, useFilePreview, useLive } from '../DocumentCard'
+import { ConfirmRemove } from '../ConfirmRemove'
+import { DocumentViewer } from '../DocumentViewer'
 import { IconButton } from '../IconButton'
 
 export interface ClaimPagesProps {
   claimId: string
-  /** Pages cannot be removed or re-categorised while true. */
+  /** Pages cannot be removed, re-read or re-categorised while true. */
   readOnly: boolean
   /** Shows a category select for each page (the check step). */
   allowCategory: boolean
@@ -30,20 +33,28 @@ interface PageCardProps {
   doc: DocumentRecord
   readOnly: boolean
   allowCategory: boolean
-  onRemove(doc: DocumentRecord): void
+  busy: boolean
+  onView(doc: DocumentRecord): void
+  onRemove(doc: DocumentRecord): Promise<void>
+  onReread(doc: DocumentRecord): void
   onCategory(doc: DocumentRecord, category: DocCategory): void
 }
 
-/** One page of the claim: thumbnail, reading status, category and a remove button. */
-function PageCard({ doc, readOnly, allowCategory, onRemove, onCategory }: PageCardProps) {
+/** One page of the claim: thumbnail (opens the viewer), reading status, category, re-read and remove. */
+function PageCard({ doc, readOnly, allowCategory, busy, onView, onRemove, onReread, onCategory }: PageCardProps) {
   const thumb = useFilePreview(doc.fileIds[0], 240)
   const name = documentName(doc)
   const status = pageStatus(doc)
   return (
     <li class="flex flex-col gap-2 rounded-xl bg-surface-2 p-2">
-      <span class="flex aspect-[3/4] w-full items-center justify-center overflow-hidden rounded-lg bg-surface">
+      <button
+        type="button"
+        aria-label={t('documents.viewer.open', { name })}
+        onClick={() => onView(doc)}
+        class="flex aspect-[3/4] w-full items-center justify-center overflow-hidden rounded-lg bg-surface"
+      >
         {thumb ? <img src={thumb} alt="" class="size-full object-cover" /> : null}
-      </span>
+      </button>
       {status && <span class="px-1 text-xs text-ink-muted">{status}</span>}
       {allowCategory && (
         <select
@@ -60,13 +71,24 @@ function PageCard({ doc, readOnly, allowCategory, onRemove, onCategory }: PageCa
           ))}
         </select>
       )}
+      {!readOnly && doc.ocrStatus === 'failed' && (
+        <div>
+          <IconButton
+            icon="ocr-run"
+            label={t('documents.ocr.read')}
+            showLabel
+            disabled={busy}
+            onClick={() => onReread(doc)}
+          />
+        </div>
+      )}
       {!readOnly && (
-        <IconButton
-          icon="trash"
+        <ConfirmRemove
           label={t('claim.pages.remove', { name })}
-          variant="danger"
+          question={t('claim.pages.removeConfirm')}
+          busy={busy}
+          onConfirm={() => onRemove(doc)}
           class="self-end"
-          onClick={() => onRemove(doc)}
         />
       )}
     </li>
@@ -74,29 +96,52 @@ function PageCard({ doc, readOnly, allowCategory, onRemove, onCategory }: PageCa
 }
 
 /**
- * The pages of the claim as cards. Removing a page detaches it and deletes it; with `allowCategory` each page can be
- * given another category. Live: a page the reading queue finishes shows its new status at once.
+ * The pages of the claim as cards. Removing a page asks for confirmation, then removes it from the claim and deletes
+ * its file; with `allowCategory` each page can be given another category. A failed reading can be read again. Tapping
+ * a page opens the viewer on the claim's pages. Live: a page the reading queue finishes shows its new status at once.
  */
 export function ClaimPages({ claimId, readOnly, allowCategory, onBeforeEdit }: ClaimPagesProps) {
   const docs = useLive<DocumentRecord[]>(() => listClaimDocuments(db, claimId), [claimId]) ?? []
   const [errors, setErrors] = useState<string[]>([])
+  const [busy, setBusy] = useState(false)
+  const [viewing, setViewing] = useState<string | null>(null)
   const before = onBeforeEdit ?? (async () => {})
 
+  function report(errs: Record<string, string>) {
+    setErrors(Object.values(errs).map((code) => t(code)))
+  }
+
   async function remove(doc: DocumentRecord) {
-    await before()
-    const detached = await detachDocuments(db, claimId, [doc.id])
-    if (!detached.ok) {
-      setErrors(Object.values(detached.errors).map((code) => t(code)))
-      return
+    setBusy(true)
+    try {
+      await before()
+      const removed = await removeClaimDocuments(db, claimId, [doc.id])
+      if (removed.ok) setErrors([])
+      else report(removed.errors)
+    } finally {
+      setBusy(false)
     }
-    const deleted = await softDelete(db, doc.id)
-    setErrors(deleted.ok ? [] : Object.values(deleted.errors).map((code) => t(code)))
+  }
+
+  async function reread(doc: DocumentRecord) {
+    setBusy(true)
+    try {
+      await before()
+      const outcome = await requestOcr(db, doc.id)
+      if (outcome.ok) {
+        setErrors([])
+        void startOcrQueue()
+      } else report(outcome.errors)
+    } finally {
+      setBusy(false)
+    }
   }
 
   async function changeCategory(doc: DocumentRecord, category: DocCategory) {
     await before()
     const outcome = await updateDocument(db, doc.id, { category })
-    setErrors(outcome.ok ? [] : Object.values(outcome.errors).map((code) => t(code)))
+    if (outcome.ok) setErrors([])
+    else report(outcome.errors)
   }
 
   return (
@@ -118,11 +163,17 @@ export function ClaimPages({ claimId, readOnly, allowCategory, onBeforeEdit }: C
               doc={doc}
               readOnly={readOnly}
               allowCategory={allowCategory}
-              onRemove={(d) => void remove(d)}
+              busy={busy}
+              onView={(d) => setViewing(d.id)}
+              onRemove={remove}
+              onReread={(d) => void reread(d)}
               onCategory={(d, category) => void changeCategory(d, category)}
             />
           ))}
         </ul>
+      )}
+      {viewing !== null && (
+        <DocumentViewer documents={docs} startId={viewing} onClose={() => setViewing(null)} />
       )}
     </div>
   )
