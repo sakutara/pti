@@ -185,10 +185,12 @@ describe('claims.list', () => {
       const row = await db.claims.get(draft.id)
       expect(row?.deleted).toBe(1)
     })
-    const returned = await db.documents.get(doc.id)
-    expect(returned?.claimId).toBeNull()
+    const removed = await db.documents.get(doc.id)
+    expect(removed?.deleted).toBe(1)
+    expect(removed?.claimId).toBe(draft.id)
     const ops = await db.outbox.toArray()
-    expect(ops.map((op) => op.type)).toEqual(expect.arrayContaining(['claim.delete', 'document.upsert']))
+    expect(ops.map((op) => op.type)).toEqual(expect.arrayContaining(['claim.delete', 'document.delete']))
+    expect(ops.map((op) => op.type)).not.toContain('document.upsert')
   })
 
   it('claim-tracking.reapply.no-delete: a reopened draft (submittedAt set) shows no delete button', async () => {

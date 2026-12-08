@@ -11,7 +11,7 @@ import {
 import type { DocCategory, DocumentRecord } from '../domain/document-types'
 import { canTransition, undoTarget, validateOutcome } from '../domain/claim-status'
 import { claimTotal, recomputeClaimTotal } from './claim-totals'
-import { discardBundle } from './files-repo'
+import { discardBundle, purgeFiles } from './files-repo'
 import {
   storeClaimFiles,
   type AddFilesResult,
@@ -374,23 +374,56 @@ export async function detachDocuments(db: AppDB, claimId: string, documentIds: R
 }
 
 /**
- * Soft-deletes a draft. Its documents return to the library; one op is queued per change.
- * Only drafts can be deleted.
+ * Removes documents from a claim that takes documents: each document is soft-deleted and its files are purged
+ * (bytes emptied), in one transaction that checks the claim again. Built files of a need_info claim are discarded.
+ * A document that is not live in this claim refuses the whole request, nothing is written.
+ */
+export async function removeClaimDocuments(db: AppDB, claimId: string, documentIds: ReadonlyArray<string>): Promise<ClaimResult> {
+  return db.transaction('rw', db.claims, db.documents, db.files, db.outbox, async (): Promise<ClaimResult> => {
+    const claim = await liveClaim(db, claimId)
+    if (!claim) return { ok: false, errors: notFound }
+    if (!DOCUMENTS_EDITABLE.includes(claim.status)) return { ok: false, errors: locked }
+
+    const docs: DocumentRecord[] = []
+    for (const id of new Set(documentIds)) {
+      const doc = await db.documents.get(id)
+      if (!doc || doc.deleted === 1 || doc.claimId !== claimId) {
+        return { ok: false, errors: { documentId: 'error.documentNotInClaim' } }
+      }
+      docs.push(doc)
+    }
+
+    const t = now()
+    for (const doc of docs) {
+      await purgeFiles(db, doc.fileIds, t)
+      const next: DocumentRecord = { ...doc, deleted: 1, updatedAt: t }
+      await db.documents.put(next)
+      await enqueue(db, { type: 'document.delete', entity: 'document', entityId: doc.id, payload: { id: doc.id } })
+    }
+    await afterDocumentsChanged(db, claim, docs.length > 0, t)
+    return { ok: true, claim: (await liveClaim(db, claimId)) ?? claim }
+  })
+}
+
+/**
+ * Soft-deletes a draft with its documents and their files; one op is queued per change. Only drafts can be deleted.
  */
 export async function deleteDraft(db: AppDB, claimId: string): Promise<RepoResult> {
-  return db.transaction('rw', db.claims, db.documents, db.outbox, async (): Promise<RepoResult> => {
+  return db.transaction('rw', db.claims, db.documents, db.files, db.outbox, async (): Promise<RepoResult> => {
     const claim = await liveClaim(db, claimId)
     if (!claim) return { ok: false, errors: notFound }
     if (claim.submittedAt !== null) return { ok: false, errors: { status: 'error.claimSent' } }
     if (claim.status !== 'draft') return { ok: false, errors: { status: 'error.notDraft' } }
 
     const t = now()
-    const attached = await db.documents.where('claimId').equals(claimId).toArray()
+    const attached = (await db.documents.where('claimId').equals(claimId).toArray()).filter((d) => d.deleted === 0)
     for (const doc of attached) {
-      const next: DocumentRecord = { ...doc, claimId: null, updatedAt: t }
+      await purgeFiles(db, doc.fileIds, t)
+      const next: DocumentRecord = { ...doc, deleted: 1, updatedAt: t }
       await db.documents.put(next)
-      await enqueue(db, { type: 'document.upsert', entity: 'document', entityId: doc.id, payload: next })
+      await enqueue(db, { type: 'document.delete', entity: 'document', entityId: doc.id, payload: { id: doc.id } })
     }
+    await purgeFiles(db, claim.bundleFileIds, t)
 
     await db.claims.put({ ...claim, deleted: 1, updatedAt: t })
     await enqueue(db, { type: 'claim.delete', entity: 'claim', entityId: claimId, payload: { id: claimId } })
