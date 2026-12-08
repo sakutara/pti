@@ -132,7 +132,8 @@ async function newDraft(db: AppDB, personId = HOLDER): Promise<Claim> {
 }
 
 /**
- * A claim in the given status with 4 live documents (6 files) and 2 built files, plus its events and a device-only
+ * A claim in the given status with 4 live documents (6 files), 2 bundle files (b-*) and 2 last-submitted files (s-*)
+ * that are distinct from the bundle files, plus its events and a device-only
  * unsaved Gmail marker. The outbox is cleared so that later assertions see only the archive's own ops.
  */
 async function seedClaim(db: AppDB, status: ClaimStatus, overrides: Partial<Claim> = {}): Promise<Claim> {
@@ -147,7 +148,7 @@ async function seedClaim(db: AppDB, status: ClaimStatus, overrides: Partial<Clai
     totalClaimed: 750000,
     approvedAmount: status === 'approved' ? 750000 : null,
     bundleFileIds: ['b-1', 'b-2'],
-    lastSubmittedFileIds: ['b-1', 'b-2'],
+    lastSubmittedFileIds: ['s-1', 's-2'],
     submittedAt: 100,
     sentVia: 'gmail',
     gmailThreadId: 'thread-1',
@@ -173,6 +174,8 @@ async function seedClaim(db: AppDB, status: ClaimStatus, overrides: Partial<Clai
     file('f-6', 'document', 'doc-4', 100),
     file('b-1', 'claim', claim.id, 50, 'bundle'),
     file('b-2', 'claim', claim.id, 50, 'bundle'),
+    file('s-1', 'claim', claim.id, 50, 'bundle'),
+    file('s-2', 'claim', claim.id, 50, 'bundle'),
   ])
   await db.settings.put({ key: `gmailSentUnsaved:${claim.id}`, value: { threadId: 'thread-1', at: 5 }, updatedAt: 5 })
   await db.outbox.clear()
@@ -229,12 +232,17 @@ describe('claim-tracking.archive: archiving a completed claim', () => {
       gmailThreadId: 'thread-1',
     })
 
-    // The 4 documents and the 8 files are soft-deleted; the documents are kept as tombstones.
+    // The 4 documents are soft-deleted and kept as tombstones; their 6 files are soft-deleted and emptied.
     const docs = await db.documents.where('claimId').equals(before.id).toArray()
     expect(docs).toHaveLength(4)
     expect(docs.every((d) => d.deleted === 1)).toBe(true)
-    const files = await db.files.bulkGet(['f-1', 'f-2', 'f-3', 'f-4', 'f-5', 'f-6', 'b-1', 'b-2'])
-    expect(files.every((f) => f?.deleted === 1 && f.bytes === 0 && f.blob.size === 0)).toBe(true)
+    const docFiles = await db.files.bulkGet(['f-1', 'f-2', 'f-3', 'f-4', 'f-5', 'f-6'])
+    expect(docFiles.every((f) => f?.deleted === 1 && f.bytes === 0 && f.blob.size === 0)).toBe(true)
+    // The bundle files and the last-submitted files are distinct sets; each set is purged on its own.
+    const bundleFiles = await db.files.bulkGet(['b-1', 'b-2'])
+    expect(bundleFiles.every((f) => f?.deleted === 1 && f.bytes === 0 && f.blob.size === 0)).toBe(true)
+    const submittedFiles = await db.files.bulkGet(['s-1', 's-2'])
+    expect(submittedFiles.every((f) => f?.deleted === 1 && f.bytes === 0 && f.blob.size === 0)).toBe(true)
 
     // Events are untouched.
     expect(await db.claimEvents.toArray()).toEqual(eventsBefore)
@@ -244,7 +252,7 @@ describe('claim-tracking.archive: archiving a completed claim', () => {
     const types = await outboxTypes(db)
     expect(types.filter((t) => t === 'claim.upsert')).toHaveLength(1)
     expect(types.filter((t) => t === 'document.delete')).toHaveLength(4)
-    expect(types.filter((t) => t === 'file.delete')).toHaveLength(8)
+    expect(types.filter((t) => t === 'file.delete')).toHaveLength(10)
   })
 
   it('claim-tracking.archive.run: claimStorage reports the documents and bytes of a claim before it is archived and none after', async () => {
@@ -252,8 +260,8 @@ describe('claim-tracking.archive: archiving a completed claim', () => {
     await seedPersons(db)
     const claim = await seedClaim(db, 'paid')
 
-    // 6 document files of 100 bytes and 2 built files of 50 bytes.
-    expect(await claimStorage(db, claim.id)).toEqual({ documents: 4, bytes: 700 })
+    // 6 document files of 100 bytes and 4 built files (2 bundle, 2 last-submitted) of 50 bytes.
+    expect(await claimStorage(db, claim.id)).toEqual({ documents: 4, bytes: 800 })
 
     await archiveClaim(db, claim.id)
     expect(await claimStorage(db, claim.id)).toEqual({ documents: 0, bytes: 0 })
@@ -350,7 +358,7 @@ describe('claim-tracking.archive: archiving a completed claim', () => {
     const docs = await db.documents.where('claimId').equals(claim.id).toArray()
     expect(docs).toHaveLength(4)
     expect(docs.every((d) => d.deleted === 1)).toBe(true)
-    const files = await db.files.bulkGet(['f-1', 'f-2', 'f-3', 'f-4', 'f-5', 'f-6', 'b-1', 'b-2'])
+    const files = await db.files.bulkGet(['f-1', 'f-2', 'f-3', 'f-4', 'f-5', 'f-6', 'b-1', 'b-2', 's-1', 's-2'])
     expect(files.every((f) => f?.deleted === 1 && f.bytes === 0)).toBe(true)
   })
 
@@ -363,10 +371,10 @@ describe('claim-tracking.archive: archiving a completed claim', () => {
     expect((await archiveClaim(db, claim.id)).ok).toBe(true)
 
     const types = await outboxTypes(db)
-    expect(types).toHaveLength(13)
+    expect(types).toHaveLength(15)
     expect(types.filter((t) => t === 'claim.upsert')).toHaveLength(1)
     expect(types.filter((t) => t === 'document.delete')).toHaveLength(4)
-    expect(types.filter((t) => t === 'file.delete')).toHaveLength(8)
+    expect(types.filter((t) => t === 'file.delete')).toHaveLength(10)
     const claimOps = await db.outbox.filter((op) => op.type === 'claim.upsert').toArray()
     expect(claimOps).toEqual([expect.objectContaining({ entity: 'claim', entityId: claim.id })])
   })
@@ -403,11 +411,11 @@ describe('claim-tracking.archive: archiving a completed claim', () => {
 
     setOnline(false)
     expect((await archiveClaim(db, claim.id)).ok).toBe(true)
-    expect(await db.outbox.count()).toBe(13)
+    expect(await db.outbox.count()).toBe(15)
 
     setOnline(true)
     await engine.flush()
     expect(await db.outbox.count()).toBe(0)
-    expect(pushed.flat()).toHaveLength(13)
+    expect(pushed.flat()).toHaveLength(15)
   })
 })
