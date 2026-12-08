@@ -156,4 +156,30 @@ describe('app-shell.i18n', () => {
     )
     expectNoMissing(container)
   })
+
+  it('app-shell.i18n.no-missing-keys: new claim detail, undo, outcome and supplement strings are exact', () => {
+    expect(t('claim.detail.rejectReason')).toBe('Lý do từ chối')
+    expect(t('claim.detail.request')).toBe('PTI yêu cầu bổ sung')
+    expect(t('claim.detail.reapply')).toBe('Sửa và nộp lại')
+    expect(t('claim.undo.action')).toBe('Sửa kết quả')
+    expect(t('claim.undo.confirm', { current: 'Từ chối', previous: 'Đã gửi' })).toBe(
+      'Hoàn tác "Từ chối", quay về "Đã gửi"?',
+    )
+    expect(t('claim.undo.yes')).toBe('Hoàn tác')
+    expect(t('claim.outcome.request')).toBe('Nội dung PTI yêu cầu bổ sung (không bắt buộc)')
+    expect(t('claim.supplement.label')).toBe('Thông tin bổ sung (gửi kèm trong email)')
+    expect(t('claim.supplement.typeLocked')).toBe('Loại hồ sơ không đổi được khi bổ sung.')
+    expect(t('claim.supplement.longText')).toBe('Văn bản dài, nên gửi qua Gmail')
+    expect(t('claim.review.reapplyNote')).toBe('Nộp lại: gửi đầy đủ giấy yêu cầu và chứng từ.')
+    expect(t('claim.reapply.noteEvent')).toBe('Mở lại để nộp lại')
+    expect(t('error.undoUnavailable')).toBe('Không hoàn tác được kết quả này.')
+    expect(t('error.claimSent')).toBe('Hồ sơ đã từng gửi nên không xóa được.')
+  })
+
+  it('app-shell.i18n.no-missing-keys: changed review and need-info strings are exact', () => {
+    expect(t('claim.review.noNewPhotos')).toBe('Thêm ảnh mới hoặc viết thông tin bổ sung')
+    expect(t('claim.needInfoNote')).toBe(
+      'Hồ sơ đang cần bổ sung: sửa được thông tin (trừ loại hồ sơ) và thêm chứng từ, trạng thái giữ nguyên.',
+    )
+  })
 })
