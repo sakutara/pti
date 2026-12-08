@@ -160,7 +160,7 @@ hồ sơ và người được BH; Q6 `scan-first-claims` đã archive). Hợp �
   - Depends: 3.3
   - UI: ui.md W1
   - Done when: Từ chối → Sửa kết quả → Chấp nhận, timeline không có "Từ chối"; kiểm ở 360 và 1280 px
-- [ ] 5.2 E2E bổ sung bằng văn bản và nộp lại
+- [x] 5.2 E2E bổ sung bằng văn bản và nộp lại
   - Scenarios: claim-submission.supplement.text-only, claim-submission.supplement.rebuild-first, claim-tracking.reapply.reopen, claim-tracking.reapply.send, claim-tracking.reapply.after-send, claim-submission.supplement.layout.narrow, claim-submission.supplement.layout.wide, claim-tracking.reapply.layout.narrow, claim-tracking.reapply.layout.wide
   - Files: tests/e2e/claims.spec.ts
   - Test: npx playwright test tests/e2e/claims.spec.ts --trace off
