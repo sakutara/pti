@@ -261,6 +261,7 @@ export const vi = {
   'claim.outcome.action': 'Cập nhật kết quả',
   'claim.outcome.status': 'Kết quả',
   'claim.outcome.amount': 'Số tiền được duyệt',
+  'claim.outcome.approvedAuto': '{amount} (bằng tổng yêu cầu)',
   'claim.outcome.reason': 'Lý do',
   'claim.outcome.save': 'Lưu kết quả',
   'claim.outcome.none': 'Hồ sơ này không còn chuyển trạng thái nào.',

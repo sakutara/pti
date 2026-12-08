@@ -376,8 +376,9 @@ describe('claim-tracking.status', () => {
     openDetail(sent.id)
     render(<ClaimsPage today={TODAY} />)
 
-    fireEvent.change(await screen.findByRole('combobox', { name: 'Kết quả' }), { target: { value: 'approved' } })
+    fireEvent.change(await screen.findByRole('combobox', { name: 'Kết quả' }), { target: { value: 'partially_approved' } })
     fireEvent.input(screen.getByRole('textbox', { name: 'Số tiền được duyệt' }), { target: { value: '1,5' } })
+    fireEvent.input(screen.getByRole('textbox', { name: 'Lý do' }), { target: { value: 'Thuốc bổ không được chi trả' } })
     fireEvent.click(screen.getByRole('button', { name: 'Lưu kết quả' }))
     expect(await screen.findByText('Số tiền phải là số nguyên từ 0 trở lên.')).toBeInTheDocument()
     expect((await db.claims.get(sent.id))?.status).toBe('submitted')
@@ -386,19 +387,20 @@ describe('claim-tracking.status', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Lưu kết quả' }))
 
     await vi.waitFor(async () => {
-      expect((await db.claims.get(sent.id))?.status).toBe('approved')
+      expect((await db.claims.get(sent.id))?.status).toBe('partially_approved')
     })
     expect((await db.claims.get(sent.id))?.approvedAmount).toBe(0)
   })
 
-  it('claim-tracking.status.amount-too-high: an approved amount above the total is refused and nothing is saved', async () => {
+  it('claim-tracking.status.amount-too-high: a partially approved amount above the total is refused and nothing is saved', async () => {
     const sent = claimOf({ status: 'submitted', totalClaimed: 750000, submittedAt: at(2026, 11, 2) })
     await db.claims.put(sent)
     openDetail(sent.id)
     render(<ClaimsPage today={TODAY} />)
 
-    fireEvent.change(await screen.findByRole('combobox', { name: 'Kết quả' }), { target: { value: 'approved' } })
+    fireEvent.change(await screen.findByRole('combobox', { name: 'Kết quả' }), { target: { value: 'partially_approved' } })
     fireEvent.input(screen.getByRole('textbox', { name: 'Số tiền được duyệt' }), { target: { value: '800000' } })
+    fireEvent.input(screen.getByRole('textbox', { name: 'Lý do' }), { target: { value: 'Thuốc bổ không được chi trả' } })
     fireEvent.click(screen.getByRole('button', { name: 'Lưu kết quả' }))
 
     expect(await screen.findByRole('alert')).toHaveTextContent(
@@ -535,7 +537,6 @@ describe('claim-tracking.correct: sửa kết quả', () => {
     expect(await screen.findByRole('combobox', { name: 'Kết quả' })).toHaveFocus()
 
     fireEvent.change(screen.getByRole('combobox', { name: 'Kết quả' }), { target: { value: 'approved' } })
-    fireEvent.input(screen.getByRole('textbox', { name: 'Số tiền được duyệt' }), { target: { value: '750000' } })
     fireEvent.click(screen.getByRole('button', { name: 'Lưu kết quả' }))
 
     await vi.waitFor(async () => {
