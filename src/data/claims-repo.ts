@@ -45,6 +45,7 @@ export type ClaimPatch = Partial<
     | 'diagnosis'
     | 'flags'
     | 'wizardStep'
+    | 'supplementText'
   >
 >
 
@@ -52,6 +53,7 @@ export type ClaimPatch = Partial<
 export type StatusFields = Partial<
   Pick<
     Claim,
+    | 'supplementText'
     | 'submittedAt'
     | 'sentVia'
     | 'gmailThreadId'
@@ -81,6 +83,8 @@ const locked = { status: 'error.claimLocked' }
 
 /** Statuses in which the claim's own fields may change (draft and ready; a ready claim goes back to draft). */
 const FIELDS_EDITABLE: readonly ClaimStatus[] = ['draft', 'ready']
+/** need_info allows every field except the claim type (claim-submission.supplement.fields). */
+const SUPPLEMENT_EDITABLE: ClaimStatus = 'need_info'
 /** Statuses in which documents may be attached or returned. need_info allows adding photos for the supplement. */
 const DOCUMENTS_EDITABLE: readonly ClaimStatus[] = ['draft', 'ready', 'need_info']
 
@@ -194,7 +198,10 @@ export async function updateClaim(db: AppDB, id: string, patch: ClaimPatch): Pro
     const changes = definedOnly(patch)
     // A step move alone is not an edit, so it is allowed in every status.
     const fieldKeys = Object.keys(changes).filter((key) => key !== 'wizardStep')
-    if (fieldKeys.length > 0 && !FIELDS_EDITABLE.includes(claim.status)) return { ok: false, errors: locked }
+    if (fieldKeys.length > 0 && !FIELDS_EDITABLE.includes(claim.status)) {
+      if (claim.status !== SUPPLEMENT_EDITABLE) return { ok: false, errors: locked }
+      if (changes.type !== undefined && changes.type !== claim.type) return { ok: false, errors: locked }
+    }
 
     const type = changes.type ?? claim.type
     const person = await db.persons.get(claim.personId)
