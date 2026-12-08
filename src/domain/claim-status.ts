@@ -21,6 +21,11 @@ export function canTransition(from: ClaimStatus, to: ClaimStatus): boolean {
   return CLAIM_TRANSITIONS[from].includes(to)
 }
 
+/** A claim is completed when its insurer outcome is final: paid or rejected (archive and delete need this). */
+export function isCompleted(c: Pick<Claim, 'status'>): boolean {
+  return c.status === 'paid' || c.status === 'rejected'
+}
+
 export type SubmissionKind = 'first' | 'supplement' | 'reapply'
 
 /**

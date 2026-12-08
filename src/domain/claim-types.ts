@@ -1,4 +1,5 @@
 import type { BankAccount } from './types'
+import type { DocCategory } from './document-types'
 
 /** Claim types that go through the app. Accident and death claims are handled directly with PTI. */
 export const CLAIM_TYPES = ['outpatient', 'dental', 'optical', 'inpatient', 'maternity'] as const
@@ -27,6 +28,14 @@ export interface ClaimFlags {
   transfer?: boolean
   publicFacility?: boolean
   rootCanalOrExtraction?: boolean
+}
+
+/** Snapshot of a document kept on an archived claim (no files; the bytes are not part of the archive). */
+export interface ArchivedDocument {
+  category: DocCategory
+  docDate: string | null
+  amount: number | null
+  amountConfirmed: boolean
 }
 
 export interface Claim {
@@ -68,6 +77,10 @@ export interface Claim {
   /** Photos sent with the last submission, used by a supplementary submission. */
   lastSubmittedFileIds: string[]
   updatedAt: number
+  /** Epoch ms when the claim was archived; null while it is not archived. Unindexed; old rows read as null. */
+  archivedAt: number | null
+  /** Documents snapshotted at archive time; [] until archived. Unindexed; old rows read as []. */
+  archivedDocuments: ArchivedDocument[]
   deleted: 0 | 1
 }
 

@@ -131,9 +131,14 @@ async function afterDocumentsChanged(db: AppDB, claim: Claim, changed: boolean, 
   await enqueue(db, { type: 'claim.upsert', entity: 'claim', entityId: claim.id, payload: next })
 }
 
+/** Rows written before the archive fields existed read them as null and []. */
+function withArchiveDefaults(claim: Claim): Claim {
+  return { ...claim, archivedAt: claim.archivedAt ?? null, archivedDocuments: claim.archivedDocuments ?? [] }
+}
+
 async function liveClaim(db: AppDB, id: string): Promise<Claim | undefined> {
   const claim = await db.claims.get(id)
-  return claim && claim.deleted === 0 ? claim : undefined
+  return claim && claim.deleted === 0 ? withArchiveDefaults(claim) : undefined
 }
 
 function validatePatch(patch: ClaimPatch): Record<string, string> {
@@ -203,6 +208,8 @@ export async function createDraft(db: AppDB, input: ClaimInput, today: string): 
       sentVia: null,
       gmailThreadId: null,
       lastSubmittedFileIds: [],
+      archivedAt: null,
+      archivedDocuments: [],
       updatedAt: t,
       deleted: 0,
     }
@@ -252,7 +259,7 @@ export async function updateClaim(db: AppDB, id: string, patch: ClaimPatch): Pro
 /** Live claims, newest treatment date first, optionally filtered by status group, status or person. */
 export async function listClaims(db: AppDB, filter: ClaimFilter = {}): Promise<Claim[]> {
   const statuses: readonly ClaimStatus[] | undefined = filter.group ? STATUS_GROUPS[filter.group] : undefined
-  const rows = await db.claims.filter((c) => c.deleted === 0).toArray()
+  const rows = (await db.claims.filter((c) => c.deleted === 0).toArray()).map(withArchiveDefaults)
   return rows
     .filter((c) => statuses === undefined || (statuses as readonly string[]).includes(c.status))
     .filter((c) => filter.status === undefined || c.status === filter.status)
