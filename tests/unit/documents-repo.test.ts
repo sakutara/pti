@@ -4,6 +4,7 @@ import { Blob as NodeBlob } from 'node:buffer'
 import { AppDB } from '../../src/db/db'
 import type { DocumentRecord } from '../../src/domain/document-types'
 import type { Claim } from '../../src/domain/claim-types'
+import type { StoredFile } from '../../src/domain/types'
 import type { Downscale } from '../../src/data/files-repo'
 import {
   addFiles,
@@ -987,6 +988,60 @@ describe('claim-submission.supplement: a changed claimed document makes the buil
     unwrap(await updateDocument(db, 'inv-1', { amount: 450000 }))
     expect(await db.claims.get('claim-1')).toMatchObject({ bundleFileIds: [], totalClaimed: 450000 })
     expect(await claimUpserts(db)).toHaveLength(1)
+    expect(await outboxTypes(db)).not.toContain('file.delete')
+  })
+
+  it('claim-submission.supplement.stale-after-edit: adding a new page to an invoice of a need_info claim clears its built files in one claim.upsert', async () => {
+    const db = freshDb()
+    await claimWithBuiltBundle(db, 'need_info')
+
+    const result = unwrap(await addPages(db, 'inv-1', [picked('p2.jpg', 'page-new')], deps()))
+    expect(result.document.fileIds).toHaveLength(1)
+    expect(await db.claims.get('claim-1')).toMatchObject({ bundleFileIds: [], totalClaimed: 300000 })
+    expect((await db.files.get('bundle-1'))?.deleted).toBe(1)
+    expect((await db.files.get('bundle-2'))?.deleted).toBe(1)
+    expect(await claimUpserts(db)).toHaveLength(1)
+    expect((await outboxTypes(db)).filter((type) => type === 'file.delete')).toHaveLength(2)
+  })
+
+  it('claim-submission.supplement.stale-after-edit: a duplicate page added to an invoice of a need_info claim keeps the files', async () => {
+    const db = freshDb()
+    await claimWithBuiltBundle(db, 'need_info')
+    const hash = await sha256(new Blob(['page-dup'], { type: 'image/jpeg' }))
+    const existing: StoredFile = {
+      id: 'page-existing',
+      ownerType: 'document',
+      ownerId: 'inv-1',
+      kind: 'page',
+      mime: 'image/jpeg',
+      blob: new Blob(['page-dup'], { type: 'image/jpeg' }),
+      bytes: 8,
+      sha256: hash,
+      createdAt: 1,
+      updatedAt: 1,
+      deleted: 0,
+    }
+    await db.files.put(existing)
+
+    const result = unwrap(await addPages(db, 'inv-1', [picked('dup.jpg', 'page-dup')], deps()))
+    expect(result.duplicates).toEqual(['dup.jpg'])
+    expect(await db.claims.get('claim-1')).toMatchObject({ bundleFileIds: ['bundle-1', 'bundle-2'] })
+    expect((await db.files.get('bundle-1'))?.deleted).toBe(0)
+    expect(await outboxTypes(db)).not.toContain('claim.upsert')
+    expect(await outboxTypes(db)).not.toContain('file.delete')
+  })
+
+  it('claim-submission.supplement.stale-after-edit: a failed page added to an invoice of a need_info claim keeps the files', async () => {
+    const db = freshDb()
+    await claimWithBuiltBundle(db, 'need_info')
+
+    const result = unwrap(
+      await addPages(db, 'inv-1', [picked('bad.jpg', 'page-bad')], deps({ downscale: echoDownscale({ failOn: 'page-bad' }) })),
+    )
+    expect(result.failed).toHaveLength(1)
+    expect(await db.claims.get('claim-1')).toMatchObject({ bundleFileIds: ['bundle-1', 'bundle-2'] })
+    expect((await db.files.get('bundle-1'))?.deleted).toBe(0)
+    expect(await outboxTypes(db)).not.toContain('claim.upsert')
     expect(await outboxTypes(db)).not.toContain('file.delete')
   })
 })

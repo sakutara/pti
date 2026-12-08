@@ -267,7 +267,7 @@ export async function addPages(
     }
     const hash = await sha256(prepared.blob)
 
-    const stored = await db.transaction('rw', db.files, db.documents, db.outbox, async () => {
+    const stored = await db.transaction('rw', db.files, db.documents, db.outbox, db.claims, async () => {
       const doc = await db.documents.get(docId)
       if (!doc || doc.deleted === 1) return false
       if (await hasLiveCopy(db, hash)) return null
@@ -284,6 +284,7 @@ export async function addPages(
       }
       await db.documents.put(next)
       await enqueue(db, { type: 'document.upsert', entity: 'document', entityId: docId, payload: next })
+      await afterClaimedDocumentChanged(db, next, true, t)
       return true
     })
 
