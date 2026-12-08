@@ -211,6 +211,17 @@ describe('document-ocr.queue: reading status of a page', () => {
     expect(screen.getByRole('button', { name: 'Đọc lại' })).toBeInTheDocument()
   })
 
+  it('document-ocr.queue.failure, document-library.remove.confirm: on a read-only claim a failed page shows no "Đọc lại" control and no remove control', async () => {
+    await db.claims.put(claimOf())
+    await db.documents.put(docOf({ id: 'd-rx', ocrStatus: 'failed', fileIds: ['f-rx'] }))
+    await db.files.put(fileOf('f-rx', 'd-rx'))
+    render(<ClaimPages claimId={CLAIM_ID} readOnly allowCategory onBeforeEdit={vi.fn(async () => {})} />)
+
+    expect(await screen.findByText('Đọc không được')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Đọc lại' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Bỏ trang Đơn thuốc' })).toBeNull()
+  })
+
   it('document-ocr.queue.retry: "Đọc lại" on a failed page sets it to pending and starts the reading queue', async () => {
     await db.claims.put(claimOf())
     await db.documents.put(docOf({ id: 'd-rx', ocrStatus: 'failed', fileIds: ['f-rx'] }))
