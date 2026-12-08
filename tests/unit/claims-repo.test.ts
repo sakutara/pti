@@ -251,6 +251,158 @@ describe('claims.wizard.offline: saving a step offline', () => {
   })
 })
 
+async function claimInStatus(db: AppDB, status: Claim['status']): Promise<Claim> {
+  const claim = await newDraft(db)
+  const next: Claim = { ...claim, status, submittedAt: 1_700_000_000_000 }
+  await db.claims.put(next)
+  return next
+}
+
+describe('claim-submission.supplement: editing a claim in need_info', () => {
+  it('claim-submission.supplement.fields: in need_info the diagnosis, dates, facility and reason are saved and the status stays need_info', async () => {
+    const db = freshDb()
+    await seedPersons(db)
+    const claim = await claimInStatus(db, 'need_info')
+
+    const result = await updateClaim(db, claim.id, {
+      diagnosis: 'J02.9',
+      treatmentDate: '2026-11-20',
+      admissionDate: '2026-11-18',
+      dischargeDate: '2026-11-21',
+      facilityId: null,
+      facilityName: 'Phòng khám XYZ',
+      reason: 'viêm họng',
+    })
+    expect(result.ok).toBe(true)
+    expect(await db.claims.get(claim.id)).toMatchObject({
+      status: 'need_info',
+      diagnosis: 'J02.9',
+      treatmentDate: '2026-11-20',
+      admissionDate: '2026-11-18',
+      dischargeDate: '2026-11-21',
+      facilityName: 'Phòng khám XYZ',
+      reason: 'viêm họng',
+    })
+  })
+
+  it('claim-submission.supplement.fields: in need_info a patch that changes the claim type is refused with error.claimLocked and nothing is saved', async () => {
+    const db = freshDb()
+    await seedPersons(db)
+    const claim = await claimInStatus(db, 'need_info')
+
+    const result = await updateClaim(db, claim.id, { type: 'dental', diagnosis: 'K02' })
+    expect(result.ok).toBe(false)
+    if (result.ok) return
+    expect(result.errors).toEqual({ status: 'error.claimLocked' })
+    expect(await db.claims.get(claim.id)).toMatchObject({ type: 'outpatient', diagnosis: null, status: 'need_info' })
+  })
+
+  it('claim-submission.supplement.fields: in need_info a patch that repeats the current type is accepted', async () => {
+    const db = freshDb()
+    await seedPersons(db)
+    const claim = await claimInStatus(db, 'need_info')
+
+    const result = await updateClaim(db, claim.id, { type: 'outpatient', reason: 'đau bụng' })
+    expect(result.ok).toBe(true)
+    expect(await db.claims.get(claim.id)).toMatchObject({ type: 'outpatient', reason: 'đau bụng', status: 'need_info' })
+  })
+
+  it('claim-submission.supplement.fields: supplementText is saved in need_info, draft and ready', async () => {
+    const db = freshDb()
+    await seedPersons(db)
+    for (const status of ['need_info', 'draft', 'ready'] as const) {
+      const claim = await claimInStatus(db, status)
+      const result = await updateClaim(db, claim.id, { supplementText: 'Mã chẩn đoán đúng là J02.9' })
+      expect(result.ok).toBe(true)
+      expect(await db.claims.get(claim.id)).toMatchObject({ status, supplementText: 'Mã chẩn đoán đúng là J02.9' })
+    }
+  })
+
+  it('claim-submission.supplement.fields: supplementText is not editable once the claim is submitted', async () => {
+    const db = freshDb()
+    await seedPersons(db)
+    const claim = await claimInStatus(db, 'submitted')
+
+    const result = await updateClaim(db, claim.id, { supplementText: 'muộn' })
+    expect(result).toEqual({ ok: false, errors: { status: 'error.claimLocked' } })
+  })
+
+  it('claim-submission.supplement.fields: statuses other than draft, ready and need_info refuse field edits with error.claimLocked', async () => {
+    const db = freshDb()
+    await seedPersons(db)
+    for (const status of ['submitted', 'approved', 'partially_approved', 'rejected', 'paid'] as const) {
+      const claim = await claimInStatus(db, status)
+      const result = await updateClaim(db, claim.id, { reason: 'thử' })
+      expect(result).toEqual({ ok: false, errors: { status: 'error.claimLocked' } })
+      expect((await db.claims.get(claim.id))?.reason).toBe('')
+    }
+  })
+
+  it('claim-submission.supplement.fields: a step move alone is allowed in need_info', async () => {
+    const db = freshDb()
+    await seedPersons(db)
+    const claim = await claimInStatus(db, 'need_info')
+
+    const result = await updateClaim(db, claim.id, { wizardStep: 4 })
+    expect(result.ok).toBe(true)
+    expect(await db.claims.get(claim.id)).toMatchObject({ wizardStep: 4, status: 'need_info' })
+  })
+
+  it('claim-submission.supplement.offline: supplementText written offline in need_info stores the claim and queues one claim.upsert', async () => {
+    const db = freshDb()
+    await seedPersons(db)
+    const claim = await claimInStatus(db, 'need_info')
+    await db.outbox.clear()
+
+    setOnline(false)
+    const result = await updateClaim(db, claim.id, { supplementText: 'Bổ sung ảnh giấy ra viện' })
+    expect(result.ok).toBe(true)
+    expect(await db.claims.get(claim.id)).toMatchObject({ supplementText: 'Bổ sung ảnh giấy ra viện', status: 'need_info' })
+    expect(await outboxTypes(db)).toEqual(['claim.upsert'])
+  })
+
+  it('claim-submission.supplement.resync: supplementText saved offline is flushed and the outbox ends empty', async () => {
+    const db = freshDb()
+    await seedPersons(db)
+    const claim = await claimInStatus(db, 'need_info')
+    await db.outbox.clear()
+
+    const pushed: OutboxOp[][] = []
+    const adapter: SyncAdapter = {
+      name: 'test',
+      async push(ops) {
+        pushed.push(ops)
+        return { ok: ops.map((o) => o.id), failed: [] }
+      },
+    }
+    const engine = createSyncEngine(db, adapter)
+
+    setOnline(false)
+    await updateClaim(db, claim.id, { supplementText: 'Mã chẩn đoán đúng là J02.9' })
+    expect(await db.outbox.count()).toBe(1)
+
+    setOnline(true)
+    await engine.flush()
+    expect(pushed.flat().map((op) => op.type)).toEqual(['claim.upsert'])
+    expect(await db.outbox.count()).toBe(0)
+  })
+})
+
+describe('claim-tracking.status: recording need_info with an insurer request', () => {
+  it('claim-tracking.status.need-info-request: recording need_info stores the request as rejectionReason and as the event note', async () => {
+    const db = freshDb()
+    await seedPersons(db)
+    const claim = await claimInStatus(db, 'submitted')
+
+    const request = 'Bổ sung giấy ra viện có dấu đỏ'
+    const result = await setStatus(db, claim.id, 'need_info', { rejectionReason: request }, { note: request })
+    expect(result.ok).toBe(true)
+    expect(await db.claims.get(claim.id)).toMatchObject({ status: 'need_info', rejectionReason: request })
+    const events = await listClaimEvents(db, claim.id)
+    expect(events.at(-1)).toMatchObject({ status: 'need_info', note: request })
+  })
+})
+
 describe('claims.invoices: totals and the invoice list', () => {
   it('claims.invoices.total: totalClaimed is the sum of the confirmed invoices of 300000 and 450000', async () => {
     const db = freshDb()
@@ -591,18 +743,21 @@ describe('claims.wizard.locked: a sent claim refuses edits, need_info takes only
     expect(await getClaim(db, claim.id)).toMatchObject({ facilityName: '', status: 'approved' })
   })
 
-  it('claims.wizard.locked: need_info refuses a field change but accepts a step move', async () => {
+  it('claims.wizard.locked: need_info accepts a field change except the type, and a step move', async () => {
     const db = freshDb()
     await seedPersons(db)
     const claim = await submittedClaimWithTotal(db)
     await setStatus(db, claim.id, 'need_info')
 
-    const refused = await updateClaim(db, claim.id, { diagnosis: 'Viêm họng' })
+    const refused = await updateClaim(db, claim.id, { type: 'dental' })
     expect(refused).toEqual({ ok: false, errors: { status: 'error.claimLocked' } })
+
+    const edited = await updateClaim(db, claim.id, { diagnosis: 'Viêm họng' })
+    expect(edited.ok).toBe(true)
 
     const moved = await updateClaim(db, claim.id, { wizardStep: 4 })
     expect(moved.ok).toBe(true)
-    expect(await getClaim(db, claim.id)).toMatchObject({ status: 'need_info', wizardStep: 4, diagnosis: null })
+    expect(await getClaim(db, claim.id)).toMatchObject({ status: 'need_info', wizardStep: 4, diagnosis: 'Viêm họng', type: 'outpatient' })
   })
 
   it('claims.docs.locked: attachDocuments refuses a submitted claim and attaches nothing', async () => {
