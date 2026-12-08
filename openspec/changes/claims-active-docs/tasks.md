@@ -69,7 +69,7 @@ Quy ước chung cho mọi task:
   - UI: —
   - Done when: một transaction: chứng từ `deleted: 1` + `purgeFiles(doc.fileIds)` + op; không còn chứng từ `claimId` null sinh ra; id không thuộc hồ sơ hoặc hồ sơ khóa thì không ghi gì; `deleteDraft` vẫn từ chối hồ sơ không phải nháp và không đụng hồ sơ khác
 
-- [ ] 3.3 `pdfPageCount` và `readPdfPage`
+- [x] 3.3 `pdfPageCount` và `readPdfPage`
   - Scenarios: document-library.view.pages, card-scan.pdf.text-layer, card-scan.pdf.refused
   - Files: src/lib/pdf-read.ts, tests/unit/pdf-read.test.ts
   - Test: npx vitest run tests/unit/pdf-read.test.ts
