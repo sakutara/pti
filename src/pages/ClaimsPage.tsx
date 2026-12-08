@@ -7,6 +7,7 @@ import {
   listClaimDocuments,
   listClaimEvents,
   listClaims,
+  reopenClaim,
   type StatusGroup,
 } from '../data/claims-repo'
 import { listPersons } from '../data/persons-repo'
@@ -190,6 +191,8 @@ interface ClaimDetailProps {
 function ClaimDetail({ id, today, windows, persons }: ClaimDetailProps) {
   const [confirming, setConfirming] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [reopening, setReopening] = useState(false)
+  const [reopenError, setReopenError] = useState<string | null>(null)
 
   // The read is tagged with its id, so a claim from the previous route never counts as this one.
   const loaded = useLive<{ id: string; claim: Claim | null }>(
@@ -207,11 +210,31 @@ function ClaimDetail({ id, today, windows, persons }: ClaimDetailProps) {
   const personName = persons.find((p) => p.id === claim.personId)?.fullName ?? ''
   const canContinue = claim.status === 'draft' || claim.status === 'ready'
   const canAddDocs = claim.status === 'need_info'
-  const canDelete = claim.status === 'draft'
+  // A draft that was sent before (a reopened rejected claim) is no longer deletable.
+  const canDelete = claim.status === 'draft' && claim.submittedAt === null
+  const canReapply = claim.status === 'rejected'
   const showOutcome = (OUTCOME_SHOWN as readonly string[]).includes(claim.status)
   // The box names who wrote the reason: PTI's request (need_info) or the rejection (rejected). Hidden when there is none.
   const reasonHeading =
     claim.status === 'need_info' ? 'claim.detail.request' : claim.status === 'rejected' ? 'claim.detail.rejectReason' : null
+
+  async function onReapply() {
+    if (reopening) return
+    setReopening(true)
+    setReopenError(null)
+    try {
+      const result = await reopenClaim(db, id)
+      if (result.ok) {
+        navigate(`/claims/${id}/edit`)
+        return
+      }
+      setReopenError(Object.values(result.errors).map((code) => t(code)).join(' '))
+    } catch {
+      setReopenError(t('error.statusTransitionInvalid'))
+    } finally {
+      setReopening(false)
+    }
+  }
 
   async function onDelete() {
     const result = await deleteDraft(db, id)
@@ -284,6 +307,16 @@ function ClaimDetail({ id, today, windows, persons }: ClaimDetailProps) {
             {t('claim.detail.addDocs')}
           </a>
         )}
+        {canReapply && (
+          <IconButton
+            icon="claim-add"
+            label={t('claim.detail.reapply')}
+            showLabel
+            variant="primary"
+            disabled={reopening}
+            onClick={() => void onReapply()}
+          />
+        )}
         {claim.gmailThreadId && (
           <a href={threadUrl(claim.gmailThreadId)} target="_blank" rel="noopener noreferrer" class={LINK}>
             <Icon name="external-link" class="size-5" />
@@ -291,6 +324,11 @@ function ClaimDetail({ id, today, windows, persons }: ClaimDetailProps) {
           </a>
         )}
       </div>
+      {reopenError && (
+        <p role="alert" class="text-fluid-sm text-red-600 dark:text-red-400">
+          {reopenError}
+        </p>
+      )}
 
       <OutcomeUndo claim={claim} events={events} />
 

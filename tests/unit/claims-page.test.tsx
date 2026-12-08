@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { beforeEach, describe, expect, it, vi, afterAll } from 'vitest'
 import { createAccount } from '../../src/data/account-repo'
 import { accountState, loadAccount } from '../../src/data/account-state'
-import { listClaimEvents, setStatus } from '../../src/data/claims-repo'
+import { listClaimEvents, reopenClaim, setStatus } from '../../src/data/claims-repo'
 import { resetDatasetCache } from '../../src/data/datasets'
 import { db, newId, now } from '../../src/db/db'
 import type { Claim } from '../../src/domain/claim-types'
@@ -13,6 +13,12 @@ import type { Person, PersonInput } from '../../src/domain/types'
 import { ClaimsPage } from '../../src/pages/ClaimsPage'
 import { KNOWN_PATTERNS, matchRoute, route } from '../../src/router'
 import { setOnline } from '../setup'
+
+// Passes through to the real repo; a test may queue one result (error or pending) for reopenClaim.
+vi.mock('../../src/data/claims-repo', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../src/data/claims-repo')>()
+  return { ...actual, reopenClaim: vi.fn(actual.reopenClaim) }
+})
 
 const PUBLIC = join(process.cwd(), 'public')
 const TODAY = '2026-11-26'
@@ -183,6 +189,16 @@ describe('claims.list', () => {
     expect(returned?.claimId).toBeNull()
     const ops = await db.outbox.toArray()
     expect(ops.map((op) => op.type)).toEqual(expect.arrayContaining(['claim.delete', 'document.upsert']))
+  })
+
+  it('claim-tracking.reapply.no-delete: a reopened draft (submittedAt set) shows no delete button', async () => {
+    const reopened = claimOf({ status: 'draft', totalClaimed: 750000, submittedAt: at(2026, 11, 2), wizardStep: 2 })
+    await db.claims.put(reopened)
+    openDetail(reopened.id)
+    render(<ClaimsPage today={TODAY} />)
+
+    await screen.findByRole('heading', { name: 'Ngoại trú' })
+    expect(screen.queryByRole('button', { name: 'Xóa hồ sơ nháp' })).toBeNull()
   })
 
   it('claims.list.no-delete-submitted: a submitted claim offers no delete action', async () => {
@@ -459,6 +475,105 @@ describe('claim-tracking.correct: sửa kết quả', () => {
     expect((await db.claims.get(rejected.id))?.status).toBe('rejected')
     const live = await listClaimEvents(db, rejected.id)
     expect(live.map((e) => e.status)).toEqual(['submitted', 'rejected'])
+  })
+})
+
+describe('claim-tracking.reapply: sửa và nộp lại', () => {
+  const rejectedClaim = (over: Partial<Claim> = {}) =>
+    claimOf({
+      status: 'rejected',
+      totalClaimed: 750000,
+      submittedAt: at(2026, 11, 2),
+      rejectionReason: 'Thiếu chỉ định xét nghiệm',
+      wizardStep: 5,
+      ...over,
+    })
+
+  it('claim-tracking.reapply.reopen: tapping Sửa và nộp lại moves the rejected claim to draft and opens its edit route', async () => {
+    const rejected = rejectedClaim()
+    await db.claims.put(rejected)
+    openDetail(rejected.id)
+    render(<ClaimsPage today={TODAY} />)
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Sửa và nộp lại' }))
+
+    await vi.waitFor(async () => {
+      expect((await db.claims.get(rejected.id))?.status).toBe('draft')
+    })
+    await waitFor(() => expect(location.hash).toBe(`#/claims/${rejected.id}/edit`))
+    const live = await listClaimEvents(db, rejected.id)
+    expect(live.map((e) => e.note)).toContain('Mở lại để nộp lại')
+  })
+
+  it('claim-tracking.reapply.only-rejected: only a rejected claim offers Sửa và nộp lại', async () => {
+    const approved = claimOf({ status: 'partially_approved', totalClaimed: 750000, submittedAt: at(2026, 11, 2), approvedAmount: 500000, rejectionReason: 'Thuốc bổ' })
+    await db.claims.put(approved)
+    openDetail(approved.id)
+    render(<ClaimsPage today={TODAY} />)
+
+    await screen.findByRole('heading', { name: 'Ngoại trú' })
+    expect(screen.queryByRole('button', { name: 'Sửa và nộp lại' })).toBeNull()
+  })
+
+  it('claim-tracking.reapply.only-rejected: a submitted claim offers no Sửa và nộp lại', async () => {
+    const sent = claimOf({ status: 'submitted', totalClaimed: 750000, submittedAt: at(2026, 11, 2) })
+    await db.claims.put(sent)
+    openDetail(sent.id)
+    render(<ClaimsPage today={TODAY} />)
+
+    await screen.findByRole('heading', { name: 'Ngoại trú' })
+    expect(screen.queryByRole('button', { name: 'Sửa và nộp lại' })).toBeNull()
+  })
+
+  it('claim-tracking.reapply.only-rejected: a repo refusal is shown in role=alert and the claim stays put', async () => {
+    const rejected = rejectedClaim()
+    await db.claims.put(rejected)
+    openDetail(rejected.id)
+    render(<ClaimsPage today={TODAY} />)
+    vi.mocked(reopenClaim).mockResolvedValueOnce({ ok: false, errors: { status: 'error.statusTransitionInvalid' } })
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Sửa và nộp lại' }))
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('Không thể chuyển sang trạng thái này.')
+    expect((await db.claims.get(rejected.id))?.status).toBe('rejected')
+  })
+
+  it('claim-tracking.reapply.only-rejected: a thrown error is shown in role=alert', async () => {
+    const rejected = rejectedClaim()
+    await db.claims.put(rejected)
+    openDetail(rejected.id)
+    render(<ClaimsPage today={TODAY} />)
+    vi.mocked(reopenClaim).mockRejectedValueOnce(new Error('boom'))
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Sửa và nộp lại' }))
+
+    expect(await screen.findByRole('alert')).toBeInTheDocument()
+  })
+
+  it('claim-tracking.reapply.reopen: the button is disabled while the reopen is running', async () => {
+    const rejected = rejectedClaim()
+    await db.claims.put(rejected)
+    openDetail(rejected.id)
+    render(<ClaimsPage today={TODAY} />)
+    vi.mocked(reopenClaim).mockImplementationOnce(() => new Promise(() => {}))
+
+    const button = await screen.findByRole('button', { name: 'Sửa và nộp lại' })
+    fireEvent.click(button)
+
+    await waitFor(() => expect(button).toBeDisabled())
+  })
+
+  it('claim-tracking.reapply.reopen: Sửa và nộp lại comes before Sửa kết quả in the actions', async () => {
+    const rejected = rejectedClaim({ status: 'ready' })
+    await db.claims.put(rejected)
+    await setStatus(db, rejected.id, 'submitted', {}, { note: '', amount: null })
+    await setStatus(db, rejected.id, 'rejected', { rejectionReason: 'Thiếu chỉ định xét nghiệm' }, { note: 'Thiếu chỉ định xét nghiệm', amount: null })
+    openDetail(rejected.id)
+    render(<ClaimsPage today={TODAY} />)
+
+    const reapply = await screen.findByRole('button', { name: 'Sửa và nộp lại' })
+    const undo = await screen.findByRole('button', { name: 'Sửa kết quả' })
+    expect(reapply.compareDocumentPosition(undo) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
   })
 })
 
