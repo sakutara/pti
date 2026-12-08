@@ -46,8 +46,8 @@ export function Timeline({ claim, events }: TimelineProps) {
         <ol aria-label={t('claim.timeline.title')} class="flex flex-col gap-2">
           {ordered.map((event) => (
             <li key={event.id} class="flex flex-col gap-0.5 rounded-lg bg-surface-2 p-3">
-              <span class="text-fluid-sm tabular-nums text-ink-muted">{dayOf(event.at)}</span>
-              <span class="text-fluid-base font-medium text-ink">{t(`claim.status.${event.status}`)}</span>
+              <span class="select-none text-fluid-sm tabular-nums text-ink-muted">{dayOf(event.at)}</span>
+              <span class="select-none text-fluid-base font-medium text-ink">{t(`claim.status.${event.status}`)}</span>
               {event.note !== '' && <span class="text-fluid-sm text-ink">{event.note}</span>}
               {event.amount !== null && <span class="text-fluid-sm tabular-nums text-ink">{signedVnd(event.amount)}</span>}
             </li>

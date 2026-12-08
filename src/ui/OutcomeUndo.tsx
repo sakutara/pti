@@ -58,7 +58,7 @@ export function OutcomeUndo({ claim, events }: OutcomeUndoProps) {
     document.getElementById('claim-undo-action')?.focus()
   }
 
-  if (!undo) return null
+  if (!undo || claim.archivedAt !== null) return null
   return (
     <div class="flex flex-col gap-2">
       <div>
