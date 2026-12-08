@@ -1,7 +1,18 @@
-import { describe, it, expect } from 'vitest'
-import { CLAIM_STATUSES, type ClaimStatus } from '../../src/domain/claim-types'
-import { canTransition, submissionKind, validateOutcome, UNDOABLE, undoTarget } from '../../src/domain/claim-status'
+import { describe, it, expect, beforeEach, afterEach } from 'vitest'
+import Dexie from 'dexie'
+import { AppDB } from '../../src/db/db'
+import type { Person } from '../../src/domain/types'
+import { CLAIM_STATUSES, type Claim, type ClaimStatus } from '../../src/domain/claim-types'
+import {
+  canTransition,
+  isCompleted,
+  submissionKind,
+  validateOutcome,
+  UNDOABLE,
+  undoTarget,
+} from '../../src/domain/claim-status'
 import type { ClaimEvent } from '../../src/domain/claim-types'
+import { createDraft, getClaim, listClaims } from '../../src/data/claims-repo'
 
 const ALLOWED: Array<[ClaimStatus, ClaimStatus]> = [
   ['draft', 'ready'],
@@ -239,5 +250,63 @@ describe('claim-tracking.correct: undo target', () => {
 
   it('claim-tracking.correct.rejected-to-approved: soft-deleted events are ignored', () => {
     expect(undoTarget('rejected', [ev('e1', 'submitted'), ev('e2', 'rejected', '', null, 1)])).toBeNull()
+  })
+})
+
+describe('claim-tracking.archive.not-completed: isCompleted', () => {
+  it('claim-tracking.archive.not-completed: only paid and rejected are completed', () => {
+    for (const status of CLAIM_STATUSES) {
+      expect(isCompleted({ status }), status).toBe(status === 'paid' || status === 'rejected')
+    }
+  })
+
+  it('claim-tracking.archive.not-completed: an approved claim is not completed', () => {
+    expect(isCompleted({ status: 'approved' })).toBe(false)
+  })
+})
+
+describe('claim-tracking.delete-completed.not-completed: new claims and legacy rows', () => {
+  let db: AppDB
+  let dbName: string
+
+  beforeEach(async () => {
+    dbName = `claim-status-${Math.random().toString(36).slice(2)}`
+    db = new AppDB(dbName)
+    await db.persons.put({
+      id: 'p1',
+      name: 'Nguyễn Văn A',
+      memberType: 'employee',
+      deleted: 0,
+      updatedAt: 1,
+    } as unknown as Person)
+  })
+
+  afterEach(async () => {
+    db.close()
+    await Dexie.delete(dbName)
+  })
+
+  it('claim-tracking.delete-completed.not-completed: createDraft writes archivedAt null and no archived documents', async () => {
+    const result = await createDraft(db, { personId: 'p1', type: 'outpatient' }, '2026-11-15')
+    expect(result.ok).toBe(true)
+    if (!result.ok) return
+    expect(result.claim.archivedAt).toBeNull()
+    expect(result.claim.archivedDocuments).toEqual([])
+    const stored = await db.claims.get(result.claim.id)
+    expect(stored?.archivedAt).toBeNull()
+    expect(stored?.archivedDocuments).toEqual([])
+  })
+
+  it('claim-tracking.delete-completed.not-completed: a legacy row without the fields reads as null and []', async () => {
+    const result = await createDraft(db, { personId: 'p1', type: 'outpatient' }, '2026-11-15')
+    if (!result.ok) throw new Error('setup failed')
+    const { archivedAt: _a, archivedDocuments: _d, ...legacy } = result.claim
+    await db.claims.put(legacy as Claim)
+    const read = await getClaim(db, result.claim.id)
+    expect(read?.archivedAt).toBeNull()
+    expect(read?.archivedDocuments).toEqual([])
+    const listed = await listClaims(db)
+    expect(listed[0].archivedAt).toBeNull()
+    expect(listed[0].archivedDocuments).toEqual([])
   })
 })
