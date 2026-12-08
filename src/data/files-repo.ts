@@ -86,11 +86,29 @@ export async function getBlob(db: AppDB, id: string): Promise<Blob | undefined> 
   return record && record.deleted === 0 ? record.blob : undefined
 }
 
-/** Soft-delete a file and enqueue file.delete in the same transaction. */
+/**
+ * Empties the bytes of document and built files. Each record stays as a tombstone (deleted 1, empty blob, bytes 0,
+ * updatedAt t) and gets one file.delete op. Card files (ownerType person), missing files and files already deleted
+ * are skipped. Must run inside a transaction that includes db.files and db.outbox.
+ */
+export async function purgeFiles(db: AppDB, ids: readonly string[], t: number): Promise<void> {
+  for (const id of ids) {
+    const file = await db.files.get(id)
+    if (!file || file.deleted === 1 || file.ownerType === 'person') continue
+    await db.files.update(id, { deleted: 1, blob: new Blob([]), bytes: 0, updatedAt: t })
+    await enqueue(db, { type: 'file.delete', entity: 'file', entityId: id, payload: { id } })
+  }
+}
+
+/** Delete a file: a document or built file is purged; a card file is soft-deleted and keeps its bytes. */
 export async function softDeleteFile(db: AppDB, id: string): Promise<void> {
   await db.transaction('rw', db.files, db.outbox, async () => {
     const record = await db.files.get(id)
     if (!record) throw new Error(`file not found: ${id}`)
+    if (record.ownerType !== 'person') {
+      await purgeFiles(db, [id], now())
+      return
+    }
     await db.files.update(id, { deleted: 1, updatedAt: now() })
     await enqueue(db, { type: 'file.delete', entity: 'file', entityId: id, payload: { id } })
   })
@@ -113,12 +131,7 @@ export type BundleResult = { ok: true; fileIds: string[] } | { ok: false; errors
  * Each live bundle file is soft-deleted with one file.delete op. Returns the claim with bundleFileIds = [].
  */
 export async function discardBundle(db: AppDB, claim: Claim, t: number): Promise<Claim> {
-  for (const oldId of claim.bundleFileIds) {
-    const old = await db.files.get(oldId)
-    if (!old || old.deleted === 1) continue
-    await db.files.update(oldId, { deleted: 1, updatedAt: t })
-    await enqueue(db, { type: 'file.delete', entity: 'file', entityId: oldId, payload: { id: oldId } })
-  }
+  await purgeFiles(db, claim.bundleFileIds, t)
   return { ...claim, bundleFileIds: [], updatedAt: t }
 }
 
@@ -157,12 +170,7 @@ export async function storeClaimBundle(
     if (!claim || claim.deleted === 1) return { ok: false, errors: { id: 'error.claimNotFound' } }
     if (!BUNDLE_STATUSES.includes(claim.status)) return { ok: false, errors: { status: 'error.claimLocked' } }
 
-    for (const oldId of claim.bundleFileIds) {
-      const old = await db.files.get(oldId)
-      if (!old || old.deleted === 1) continue
-      await db.files.update(oldId, { deleted: 1, updatedAt: t })
-      await enqueue(db, { type: 'file.delete', entity: 'file', entityId: oldId, payload: { id: oldId } })
-    }
+    await purgeFiles(db, claim.bundleFileIds, t)
 
     for (const record of records) {
       await db.files.add(record)
