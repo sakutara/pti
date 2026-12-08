@@ -165,7 +165,7 @@ Quy ước chung cho mọi task:
 
 ## 7. Trình xem
 
-- [ ] 7.1 `DocumentViewer`
+- [x] 7.1 `DocumentViewer`
   - Scenarios: document-library.view.submitted, document-library.view.pages, document-library.view.close, document-library.view.read-only, document-library.view.offline, document-library.view.a11y
   - Files: src/ui/DocumentViewer.tsx, tests/unit/document-viewer.test.tsx
   - Test: npx vitest run tests/unit/document-viewer.test.tsx && npx tsc -b
