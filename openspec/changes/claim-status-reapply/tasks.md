@@ -27,7 +27,7 @@ hồ sơ và người được BH; Q6 `scan-first-claims` đã archive). Hợp �
   - Depends: 1.1
   - UI: —
   - Done when: tiêu đề và dòng 3 theo `submissionKind`; văn bản (khác rỗng, kind khác `first`) nằm ngay sau dòng 3, còn trong thân mailto khi bị rút gọn; `supplementText` thiếu đọc như null
-- [ ] 1.4 Toàn bộ chuỗi tiếng Việt mới (một lần, để các task sau không đụng `vi.ts`)
+- [x] 1.4 Toàn bộ chuỗi tiếng Việt mới (một lần, để các task sau không đụng `vi.ts`)
   - Scenarios: app-shell.i18n.no-missing-keys
   - Files: src/i18n/vi.ts, tests/unit/i18n.test.tsx
   - Test: npx vitest run tests/unit/i18n.test.tsx
