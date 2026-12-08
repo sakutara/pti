@@ -26,6 +26,7 @@ import { Icon } from '../ui/Icon'
 import { IconButton } from '../ui/IconButton'
 import { OriginalsStep } from '../ui/OriginalsStep'
 import { OutcomeForm } from '../ui/OutcomeForm'
+import { OutcomeUndo } from '../ui/OutcomeUndo'
 import { Timeline } from '../ui/Timeline'
 import { documentName, useLive } from '../ui/DocumentCard'
 
@@ -229,7 +230,7 @@ function ClaimDetail({ id, today, windows, persons }: ClaimDetailProps) {
       </div>
 
       <header class="flex flex-col gap-1">
-        <h2 id="claim-detail-title" class="text-fluid-xl font-semibold text-ink">
+        <h2 id="claim-detail-title" tabIndex={-1} class="text-fluid-xl font-semibold text-ink">
           {t(`claim.type.${claim.type}`)}
         </h2>
         <p class="text-fluid-base text-ink-muted">{personName}</p>
@@ -290,6 +291,8 @@ function ClaimDetail({ id, today, windows, persons }: ClaimDetailProps) {
           </a>
         )}
       </div>
+
+      <OutcomeUndo claim={claim} events={events} />
 
       {canDelete && !confirming && (
         <div>
