@@ -20,7 +20,7 @@ hồ sơ và người được BH; Q6 `scan-first-claims` đã archive). Hợp �
   - Depends: 1.1
   - UI: —
   - Done when: đúng contract, gồm: rejected←submitted, rejected←need_info khôi phục note, paid←partially_approved khôi phục amount và note, run có sự kiện bản gốc, thiếu sự kiện hoặc `submitted` → null
-- [ ] 1.3 Email: tiền tố "[Nộp lại] " và mục "Thông tin bổ sung:"
+- [x] 1.3 Email: tiền tố "[Nộp lại] " và mục "Thông tin bổ sung:"
   - Scenarios: claim-submission.supplement.subject, claim-submission.supplement.first-ignores-text, claim-tracking.reapply.send
   - Files: src/domain/email.ts, tests/unit/email.test.ts
   - Test: npx vitest run tests/unit/email.test.ts
