@@ -59,7 +59,7 @@ hồ sơ và người được BH; Q6 `scan-first-claims` đã archive). Hợp �
   - Depends: 1.2, 1.4, 2.2
   - UI: —
   - Done when: một transaction: sự kiện `deleted: 1`, claim về trạng thái trước với amount/reason khôi phục, op `claim.upsert` và `claimEvent.upsert`; lỗi `error.claimNotFound`, `error.undoUnavailable`
-- [ ] 2.2 `reopenClaim` và chặn xóa hồ sơ đã từng gửi
+- [x] 2.2 `reopenClaim` và chặn xóa hồ sơ đã từng gửi
   - Scenarios: claim-tracking.reapply.reopen, claim-tracking.reapply.only-rejected, claim-tracking.reapply.no-delete, claim-tracking.reapply.offline, claim-tracking.reapply.resync
   - Files: src/data/claims-repo.ts, src/data/files-repo.ts, tests/unit/claims-repo.test.ts
   - Test: npx vitest run tests/unit/claims-repo.test.ts
