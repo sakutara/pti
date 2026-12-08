@@ -145,6 +145,47 @@ export async function readPdf(file: Blob): Promise<PdfReading> {
   }
 }
 
+/** Số trang của PDF. Cần mật khẩu hoặc hỏng → ném lỗi (người gọi báo lý do). */
+export async function pdfPageCount(file: Blob): Promise<number> {
+  const pdfjs = await loadPdfJs()
+  const pdf = await openPdf(pdfjs, file)
+  try {
+    return pdf.numPages
+  } finally {
+    void pdf.destroy()
+  }
+}
+
+/**
+ * Đọc riêng trang `pageNumber` (từ 1): `pages` là số trang của cả PDF, `textLines` chỉ của trang đó.
+ * Mật khẩu → `encrypted: true` (không ném lỗi); hỏng hoặc số trang ngoài khoảng → ném lỗi.
+ */
+export async function readPdfPage(file: Blob, pageNumber: number): Promise<PdfReading> {
+  const pdfjs = await loadPdfJs()
+  let pdf: Awaited<ReturnType<typeof openPdf>>
+  try {
+    pdf = await openPdf(pdfjs, file)
+  } catch (err) {
+    if ((err as { name?: string }).name === 'PasswordException') return { pages: 0, encrypted: true, textLines: [] }
+    throw err
+  }
+
+  try {
+    if (!Number.isInteger(pageNumber) || pageNumber < 1 || pageNumber > pdf.numPages) {
+      throw new RangeError(`Trang ${pageNumber} không nằm trong PDF (${pdf.numPages} trang)`)
+    }
+    const page = await pdf.getPage(pageNumber)
+    try {
+      const content = await page.getTextContent()
+      return { pages: pdf.numPages, encrypted: false, textLines: textItemsToLines(toTextItems(content.items)) }
+    } finally {
+      page.cleanup()
+    }
+  } finally {
+    void pdf.destroy()
+  }
+}
+
 /** Dựng trang `pageNumber` (từ 1) thành JPEG có cạnh dài `longEdge` px. Chỉ chạy trên trình duyệt (Canvas). */
 export async function renderPage(file: Blob, pageNumber: number, longEdge: number): Promise<Blob> {
   const pdfjs = await loadPdfJs()

@@ -2,7 +2,7 @@ import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest'
 import { Blob as NodeBlob } from 'node:buffer'
 // pdf.js reads its worker from a global when one is present, so tests skip the browser-only worker URL.
 import 'pdfjs-dist/legacy/build/pdf.worker.min.mjs'
-import { hasTextLayer, MIN_TEXT_CHARS, readPdf, textItemsToLines, type PdfTextItem } from '../../src/lib/pdf-read'
+import { hasTextLayer, MIN_TEXT_CHARS, pdfPageCount, readPdf, readPdfPage, textItemsToLines, type PdfTextItem } from '../../src/lib/pdf-read'
 import { extractTotal } from '../../src/domain/receipt-amount'
 
 vi.stubGlobal('Blob', NodeBlob)
@@ -109,5 +109,54 @@ describe('document-ocr.pdf.text: textItemsToLines', () => {
 
   it('document-ocr.pdf.text: blank pieces are dropped', () => {
     expect(textItemsToLines([item('   ', 0, 0), item('', 5, 5)])).toEqual([])
+  })
+})
+
+describe('document-library.view.pages: pdfPageCount tells the viewer how many pages a PDF has', () => {
+  it('document-library.view.pages: a three-page PDF reports 3 pages in order', async () => {
+    expect(await pdfPageCount(pdfBlob(buildPdf([['page one'], ['page two'], ['page three']])))).toBe(3)
+  })
+
+  it('document-library.view.pages: a single-page PDF reports 1', async () => {
+    expect(await pdfPageCount(pdfBlob(buildPdf([['only page']])))).toBe(1)
+  })
+
+  it('card-scan.pdf.refused: a password-protected PDF cannot be counted and rejects', async () => {
+    await expect(pdfPageCount(pdfBlob(buildPdf([['secret']], true)))).rejects.toBeDefined()
+  })
+
+  it('card-scan.pdf.refused: bytes that are not a PDF reject', async () => {
+    await expect(pdfPageCount(pdfBlob(new TextEncoder().encode('not a pdf at all')))).rejects.toBeDefined()
+  })
+})
+
+describe('card-scan.pdf.text-layer: readPdfPage reads only the chosen page', () => {
+  const three = () =>
+    pdfBlob(buildPdf([['Ten page one line'], ['Ho ten/Full name: NGUYEN VAN THE'], ['Ten page three line']]))
+
+  it('card-scan.pdf.text-layer: the lines returned are those of page n only, and the page count is the whole PDF', async () => {
+    const reading = await readPdfPage(three(), 2)
+    expect(reading).toEqual({ pages: 3, encrypted: false, textLines: ['Ho ten/Full name: NGUYEN VAN THE'] })
+  })
+
+  it('card-scan.pdf.text-layer: a page without a text layer gives no lines', async () => {
+    const reading = await readPdfPage(pdfBlob(buildPdf([['text here'], []])), 2)
+    expect(reading).toEqual({ pages: 2, encrypted: false, textLines: [] })
+  })
+
+  it('card-scan.pdf.text-layer: a page number outside the PDF rejects', async () => {
+    await expect(readPdfPage(three(), 4)).rejects.toBeDefined()
+    await expect(readPdfPage(three(), 0)).rejects.toBeDefined()
+  })
+})
+
+describe('card-scan.pdf.refused: readPdfPage refuses what it cannot read', () => {
+  it('card-scan.pdf.refused: a password-protected PDF reports encrypted with no pages or lines', async () => {
+    const reading = await readPdfPage(pdfBlob(buildPdf([['secret']], true)), 1)
+    expect(reading).toEqual({ pages: 0, encrypted: true, textLines: [] })
+  })
+
+  it('card-scan.pdf.refused: a damaged PDF rejects so the caller can say why', async () => {
+    await expect(readPdfPage(pdfBlob(new TextEncoder().encode('%PDF-1.4 broken')), 1)).rejects.toBeDefined()
   })
 })
