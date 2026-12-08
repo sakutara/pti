@@ -13,7 +13,7 @@ hồ sơ và người được BH; Q6 `scan-first-claims` đã archive). Hợp �
   - Depends: —
   - UI: —
   - Done when: `rejected` chỉ sang `draft` (test "rejected is final" đổi theo); `submissionKind` đúng contract; `validateOutcome('need_info', …, null)` là null; `Claim.supplementText` có, `createDraft` ghi null (chỉ sửa đúng dòng đó trong claims-repo)
-- [ ] 1.2 `UNDOABLE` và `undoTarget`
+- [x] 1.2 `UNDOABLE` và `undoTarget`
   - Scenarios: claim-tracking.correct.rejected-to-approved, claim-tracking.correct.restore-request, claim-tracking.correct.paid, claim-tracking.correct.not-submission
   - Files: src/domain/claim-status.ts, tests/unit/claim-status.test.ts
   - Test: npx vitest run tests/unit/claim-status.test.ts
