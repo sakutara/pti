@@ -20,6 +20,7 @@ import {
   listClaimEvents,
   recordOriginals,
   reopenClaim,
+  undoOutcome,
 } from '../../src/data/claims-repo'
 import { updateDocument, confirmAmount } from '../../src/data/documents-repo'
 import { createSyncEngine } from '../../src/sync/sync-engine'
@@ -959,6 +960,140 @@ describe('claim-tracking.reapply: reopening a rejected claim for a new submissio
     setOnline(true)
     await engine.flush()
     expect(pushed.flat().map((op) => op.type).sort()).toEqual(['claim.upsert', 'claimEvent.upsert', 'file.delete', 'file.delete'].sort())
+    expect(await db.outbox.count()).toBe(0)
+  })
+})
+
+describe('claim-tracking.correct: undoing the latest recorded outcome', () => {
+  it('claim-tracking.correct.rejected-to-approved: after undoing a mistaken rejection the claim can be approved, with no rejected entry left', async () => {
+    const db = freshDb()
+    await seedPersons(db)
+    const claim = await submittedClaimWithTotal(db)
+    await setStatus(db, claim.id, 'rejected', { rejectionReason: 'Ghi nhầm' }, { note: 'Ghi nhầm' })
+
+    const undone = await undoOutcome(db, claim.id)
+    expect(undone.ok).toBe(true)
+    expect(await getClaim(db, claim.id)).toMatchObject({ status: 'submitted', rejectionReason: null })
+
+    const approved = await setStatus(db, claim.id, 'approved', { approvedAmount: 750000 }, { amount: 750000 })
+    expect(approved.ok).toBe(true)
+    expect(await getClaim(db, claim.id)).toMatchObject({ status: 'approved', approvedAmount: 750000, rejectionReason: null })
+    const statuses = (await listClaimEvents(db, claim.id)).map((e) => e.status)
+    expect(statuses).toEqual(['ready', 'submitted', 'approved'])
+  })
+
+  it('claim-tracking.correct.restore-request: undoing a rejection restores need_info and its request note', async () => {
+    const db = freshDb()
+    await seedPersons(db)
+    const claim = await submittedClaimWithTotal(db)
+    await setStatus(db, claim.id, 'need_info', { rejectionReason: 'Bổ sung giấy ra viện' }, { note: 'Bổ sung giấy ra viện' })
+    await setStatus(db, claim.id, 'rejected', { rejectionReason: 'Từ chối' }, { note: 'Từ chối' })
+
+    const undone = await undoOutcome(db, claim.id)
+    expect(undone.ok).toBe(true)
+    expect(await getClaim(db, claim.id)).toMatchObject({ status: 'need_info', rejectionReason: 'Bổ sung giấy ra viện' })
+  })
+
+  it('claim-tracking.correct.paid: undoing paid restores partially_approved with its amount and reason', async () => {
+    const db = freshDb()
+    await seedPersons(db)
+    const claim = await submittedClaimWithTotal(db)
+    await setStatus(
+      db,
+      claim.id,
+      'partially_approved',
+      { approvedAmount: 500000, rejectionReason: 'Thuốc bổ' },
+      { note: 'Thuốc bổ', amount: 500000 },
+    )
+    await setStatus(db, claim.id, 'paid')
+
+    const undone = await undoOutcome(db, claim.id)
+    expect(undone.ok).toBe(true)
+    expect(await getClaim(db, claim.id)).toMatchObject({
+      status: 'partially_approved',
+      approvedAmount: 500000,
+      rejectionReason: 'Thuốc bổ',
+    })
+  })
+
+  it('claim-tracking.correct.not-submission: undoOutcome refuses a submitted claim and writes nothing', async () => {
+    const db = freshDb()
+    await seedPersons(db)
+    const claim = await submittedClaimWithTotal(db)
+    const eventsBefore = (await listClaimEvents(db, claim.id)).length
+    await db.outbox.clear()
+
+    const result = await undoOutcome(db, claim.id)
+    expect(result).toEqual({ ok: false, errors: { status: 'error.undoUnavailable' } })
+    expect(await getClaim(db, claim.id)).toMatchObject({ status: 'submitted' })
+    expect(await listClaimEvents(db, claim.id)).toHaveLength(eventsBefore)
+    expect(await outboxTypes(db)).toEqual([])
+  })
+
+  it('claim-tracking.correct.not-submission: undoOutcome on an unknown claim returns error.claimNotFound', async () => {
+    const db = freshDb()
+    await seedPersons(db)
+
+    const result = await undoOutcome(db, 'missing-claim')
+    expect(result).toEqual({ ok: false, errors: { id: 'error.claimNotFound' } })
+  })
+
+  it('claim-tracking.correct.offline: undoing offline stores the claim and the soft-deleted event and queues claim.upsert and claimEvent.upsert', async () => {
+    const db = freshDb()
+    await seedPersons(db)
+    const claim = await submittedClaimWithTotal(db)
+    await setStatus(db, claim.id, 'rejected', { rejectionReason: 'Ghi nhầm' }, { note: 'Ghi nhầm' })
+    const rejectedEvent = (await listClaimEvents(db, claim.id)).at(-1)!
+    await db.outbox.clear()
+
+    setOnline(false)
+    const result = await undoOutcome(db, claim.id)
+    expect(result.ok).toBe(true)
+
+    expect(await getClaim(db, claim.id)).toMatchObject({ status: 'submitted', rejectionReason: null })
+    expect((await db.claimEvents.get(rejectedEvent.id))?.deleted).toBe(1)
+    expect((await outboxTypes(db)).sort()).toEqual(['claim.upsert', 'claimEvent.upsert'])
+  })
+
+  it('claim-tracking.correct.offline: a failing outbox write rolls the undo back', async () => {
+    const db = freshDb()
+    await seedPersons(db)
+    const claim = await submittedClaimWithTotal(db)
+    await setStatus(db, claim.id, 'rejected', { rejectionReason: 'Ghi nhầm' }, { note: 'Ghi nhầm' })
+
+    const add = vi.spyOn(db.outbox, 'add').mockRejectedValueOnce(new Error('quota exceeded'))
+    await expect(undoOutcome(db, claim.id)).rejects.toThrow('quota exceeded')
+    add.mockRestore()
+
+    expect(await getClaim(db, claim.id)).toMatchObject({ status: 'rejected', rejectionReason: 'Ghi nhầm' })
+    const events = await listClaimEvents(db, claim.id)
+    expect(events.at(-1)?.status).toBe('rejected')
+  })
+
+  it('claim-tracking.correct.resync: an undo made offline is flushed by one sync and the outbox ends empty', async () => {
+    const db = freshDb()
+    await seedPersons(db)
+    const claim = await submittedClaimWithTotal(db)
+    await setStatus(db, claim.id, 'rejected', { rejectionReason: 'Ghi nhầm' }, { note: 'Ghi nhầm' })
+    await db.outbox.clear()
+
+    const pushed: OutboxOp[][] = []
+    const adapter: SyncAdapter = {
+      name: 'test',
+      async push(ops) {
+        pushed.push(ops)
+        return { ok: ops.map((o) => o.id), failed: [] }
+      },
+    }
+    const engine = createSyncEngine(db, adapter)
+
+    setOnline(false)
+    expect((await undoOutcome(db, claim.id)).ok).toBe(true)
+    expect(await db.outbox.count()).toBe(2)
+
+    setOnline(true)
+    await engine.flush()
+    expect(pushed.flat().map((op) => op.type).sort()).toEqual(['claim.upsert', 'claimEvent.upsert'])
     expect(await db.outbox.count()).toBe(0)
   })
 })

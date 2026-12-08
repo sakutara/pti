@@ -9,7 +9,7 @@ import {
   type ClaimType,
 } from '../domain/claim-types'
 import type { DocumentRecord } from '../domain/document-types'
-import { canTransition, validateOutcome } from '../domain/claim-status'
+import { canTransition, undoTarget, validateOutcome } from '../domain/claim-status'
 import { recomputeClaimTotal } from './claim-totals'
 import { discardBundle } from './files-repo'
 import { t } from '../i18n'
@@ -400,6 +400,41 @@ export async function reopenClaim(db: AppDB, claimId: string): Promise<ClaimResu
     }
     await db.claimEvents.put(entry)
     await enqueue(db, { type: 'claimEvent.upsert', entity: 'claimEvent', entityId: entry.id, payload: entry })
+    return { ok: true, claim: next }
+  })
+}
+
+/**
+ * Undoes the latest recorded outcome (design Decision 1). The claim returns to the status before it with
+ * approvedAmount and rejectionReason restored from the event that entered that status; the mistaken event is
+ * soft-deleted. Claim and event are written, and their ops queued, in one transaction.
+ */
+export async function undoOutcome(db: AppDB, claimId: string): Promise<ClaimResult> {
+  return db.transaction('rw', db.claims, db.claimEvents, db.outbox, async (): Promise<ClaimResult> => {
+    const claim = await liveClaim(db, claimId)
+    if (!claim) return { ok: false, errors: notFound }
+
+    const events = (await db.claimEvents.where('claimId').equals(claimId).toArray()).sort(
+      (a, b) => a.at - b.at || a.updatedAt - b.updatedAt,
+    )
+    const target = undoTarget(claim.status, events)
+    const mistaken = target ? events.find((e) => e.id === target.eventId) : undefined
+    if (!target || !mistaken) return { ok: false, errors: { status: 'error.undoUnavailable' } }
+
+    const t = now()
+    const next: Claim = {
+      ...claim,
+      status: target.previous,
+      approvedAmount: target.approvedAmount,
+      rejectionReason: target.rejectionReason,
+      updatedAt: t,
+    }
+    await db.claims.put(next)
+    await enqueue(db, { type: 'claim.upsert', entity: 'claim', entityId: claimId, payload: next })
+
+    const removed: ClaimEvent = { ...mistaken, deleted: 1, updatedAt: t }
+    await db.claimEvents.put(removed)
+    await enqueue(db, { type: 'claimEvent.upsert', entity: 'claimEvent', entityId: removed.id, payload: removed })
     return { ok: true, claim: next }
   })
 }
