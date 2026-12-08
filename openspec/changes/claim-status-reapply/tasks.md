@@ -73,7 +73,7 @@ hồ sơ và người được BH; Q6 `scan-first-claims` đã archive). Hợp �
   - Depends: 1.1
   - UI: —
   - Done when: draft/ready sửa mọi trường; `need_info` sửa mọi trường trừ `type` (patch có `type` khác giá trị hiện tại → `error.claimLocked`), trạng thái giữ nguyên; trạng thái khác vẫn khóa; `personId` không nằm trong `ClaimPatch`
-- [ ] 2.4 Khi ghi `submitted`: note là văn bản bổ sung, xóa trường tạm
+- [x] 2.4 Khi ghi `submitted`: note là văn bản bổ sung, xóa trường tạm
   - Scenarios: claim-tracking.reapply.after-send, claim-submission.supplement.text-only
   - Files: src/data/send-claim.ts, tests/unit/send-claim.test.ts
   - Test: npx vitest run tests/unit/send-claim.test.ts
