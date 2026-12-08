@@ -1,10 +1,12 @@
 import type { AppDB } from '../db/db'
 import { isOverdue } from '../domain/working-days'
 import type { ReplyWindow } from '../domain/requirements-schema'
+import { STATUS_GROUPS } from './claims-repo'
 
-/** Claims still with the insurer: submitted or waiting for supplementary documents (claims.list.filter, app-shell.home.summary). */
+/** Claims in progress: the inProgress group, submitted through approved (app-shell.home.summary). */
 export async function countOpenClaims(db: AppDB): Promise<number> {
-  const rows = await db.claims.filter((c) => c.deleted === 0 && (c.status === 'submitted' || c.status === 'need_info')).toArray()
+  const inProgress: readonly string[] = STATUS_GROUPS.inProgress
+  const rows = await db.claims.filter((c) => c.deleted === 0 && inProgress.includes(c.status)).toArray()
   return rows.length
 }
 

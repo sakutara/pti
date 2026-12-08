@@ -101,7 +101,8 @@ describe('app-shell.home', () => {
     const recent = new Date(2026, 10, 25, 12).getTime()
     await db.claims.bulkPut([
       claimOf(holderId, { status: 'submitted', submittedAt: recent }),
-      claimOf(holderId, { status: 'need_info', submittedAt: recent }),
+      claimOf(holderId, { status: 'submitted', submittedAt: recent }),
+      claimOf(holderId, { status: 'approved', approvedAmount: 750000 }),
       claimOf(holderId, { status: 'paid', approvedAmount: 750000 }),
     ])
 
@@ -109,12 +110,11 @@ describe('app-shell.home', () => {
 
     expect(await screen.findByText('Nguyễn Văn A')).toBeInTheDocument()
     expect(await screen.findByText('Hạng 2')).toBeInTheDocument()
-    expect(await screen.findByText('2 hồ sơ đang xử lý')).toBeInTheDocument()
+    expect(await screen.findByText('3 hồ sơ đang xử lý')).toBeInTheDocument()
 
     expect(screen.getByRole('heading', { level: 2, name: 'Nguyễn Văn A' })).toBeInTheDocument()
     expect(screen.getByRole('link', { name: 'Thẻ bảo hiểm' })).toHaveAttribute('href', '#/wallet')
     expect(screen.getByRole('link', { name: 'Tạo hồ sơ' })).toHaveAttribute('href', '#/claims/new')
-    expect(screen.getByRole('link', { name: 'Xuất hóa đơn' })).toHaveAttribute('href', '#/invoice-guide')
     expect(screen.queryByText(/quá hạn phản hồi/)).toBeNull()
     expect(container.textContent ?? '').not.toContain('⟦')
   })

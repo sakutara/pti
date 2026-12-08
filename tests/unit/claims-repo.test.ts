@@ -564,35 +564,92 @@ describe('claims.list: listing, status and deleting drafts', () => {
     expect(await getClaim(db, claim.id)).toMatchObject({ status: 'submitted', deleted: 0 })
   })
 
-  it('claims.list.filter: the in-progress group lists only submitted and need_info claims, newest treatment date first', async () => {
+  it('claims.list.filter: the in-progress group lists submitted, need_info and approved claims, not paid ones, newest treatment date first', async () => {
     const db = freshDb()
     await seedPersons(db)
     const draft = await newDraft(db)
     const submitted = await newDraft(db)
     const needInfo = await newDraft(db, CHILD, 'outpatient')
+    const approved = await newDraft(db)
     const paid = await newDraft(db)
     await updateClaim(db, submitted.id, { treatmentDate: '2026-11-01' })
     await updateClaim(db, needInfo.id, { treatmentDate: '2026-11-10' })
+    await updateClaim(db, approved.id, { treatmentDate: '2026-11-07' })
     await updateClaim(db, paid.id, { treatmentDate: '2026-11-05' })
+    await db.documents.put(invoice('inv-appr', { amount: 300000 }))
     await db.documents.put(invoice('inv-paid', { amount: 300000 }))
+    await attachDocuments(db, approved.id, ['inv-appr'])
     await attachDocuments(db, paid.id, ['inv-paid'])
-    for (const id of [submitted.id, needInfo.id, paid.id]) await setStatus(db, id, 'ready')
-    await setStatus(db, submitted.id, 'submitted', { submittedAt: 1, sentVia: 'mailto' })
-    await setStatus(db, needInfo.id, 'submitted', { submittedAt: 1, sentVia: 'mailto' })
+    const sending = [submitted.id, needInfo.id, approved.id, paid.id]
+    for (const id of sending) await setStatus(db, id, 'ready')
+    for (const id of sending) await setStatus(db, id, 'submitted', { submittedAt: 1, sentVia: 'mailto' })
     await setStatus(db, needInfo.id, 'need_info')
-    await setStatus(db, paid.id, 'submitted', { submittedAt: 1, sentVia: 'mailto' })
-    await setStatus(db, paid.id, 'approved', { approvedAmount: 100000 })
+    await setStatus(db, approved.id, 'approved', { approvedAmount: 300000 })
+    await setStatus(db, paid.id, 'approved', { approvedAmount: 300000 })
     await setStatus(db, paid.id, 'paid')
 
     const inProgress = await listClaims(db, { group: 'inProgress' })
-    expect(inProgress.map((c) => c.id)).toEqual([needInfo.id, submitted.id])
-    expect(inProgress.map((c) => c.status)).toEqual(['need_info', 'submitted'])
+    expect(inProgress.map((c) => c.id)).toEqual([needInfo.id, approved.id, submitted.id])
+    expect(inProgress.map((c) => c.status)).toEqual(['need_info', 'approved', 'submitted'])
 
     const drafting = await listClaims(db, { group: 'drafting' })
     expect(drafting.map((c) => c.id)).toEqual([draft.id])
 
     const onlyChild = await listClaims(db, { personId: CHILD })
     expect(onlyChild.map((c) => c.id)).toEqual([needInfo.id])
+  })
+
+  it('claims.list.default-active: the active group lists draft, submitted, approved and partially_approved claims only', async () => {
+    const db = freshDb()
+    await seedPersons(db)
+    const draft = await newDraft(db)
+    const submitted = await sentWithAmount(db, 'sub', 100000)
+    const approved = await sentWithAmount(db, 'appr', 100000)
+    await setStatus(db, approved.id, 'approved', { approvedAmount: 100000 })
+    const partial = await sentWithAmount(db, 'part', 100000)
+    await setStatus(db, partial.id, 'partially_approved', { approvedAmount: 50000, rejectionReason: 'Thuốc bổ' })
+    const rejected = await sentWithAmount(db, 'rej', 100000)
+    await setStatus(db, rejected.id, 'rejected', { rejectionReason: 'Ngoài phạm vi' })
+    const paid = await sentWithAmount(db, 'paid', 100000)
+    await setStatus(db, paid.id, 'approved', { approvedAmount: 100000 })
+    await setStatus(db, paid.id, 'paid')
+
+    const active = await listClaims(db, { group: 'active' })
+    expect(active).toHaveLength(4)
+    expect(new Set(active.map((c) => c.id))).toEqual(new Set([draft.id, submitted.id, approved.id, partial.id]))
+    expect(active.map((c) => c.id)).not.toContain(rejected.id)
+    expect(active.map((c) => c.id)).not.toContain(paid.id)
+  })
+
+  it('claims.list.done: the done group lists only the paid claim', async () => {
+    const db = freshDb()
+    await seedPersons(db)
+    const approved = await sentWithAmount(db, 'appr', 100000)
+    await setStatus(db, approved.id, 'approved', { approvedAmount: 100000 })
+    const rejected = await sentWithAmount(db, 'rej', 100000)
+    await setStatus(db, rejected.id, 'rejected', { rejectionReason: 'Ngoài phạm vi' })
+    const paid = await sentWithAmount(db, 'paid', 100000)
+    await setStatus(db, paid.id, 'approved', { approvedAmount: 100000 })
+    await setStatus(db, paid.id, 'paid')
+
+    const done = await listClaims(db, { group: 'done' })
+    expect(done.map((c) => c.id)).toEqual([paid.id])
+    expect(done[0].status).toBe('paid')
+  })
+
+  it('claims.list.rejected: the rejected group lists only the rejected claim', async () => {
+    const db = freshDb()
+    await seedPersons(db)
+    const draft = await newDraft(db)
+    const rejected = await sentWithAmount(db, 'rej', 100000)
+    await setStatus(db, rejected.id, 'rejected', { rejectionReason: 'Ngoài phạm vi' })
+    const paid = await sentWithAmount(db, 'paid', 100000)
+    await setStatus(db, paid.id, 'approved', { approvedAmount: 100000 })
+    await setStatus(db, paid.id, 'paid')
+
+    const list = await listClaims(db, { group: 'rejected' })
+    expect(list.map((c) => c.id)).toEqual([rejected.id])
+    expect(list.map((c) => c.id)).not.toContain(draft.id)
   })
 
   it('claim-submission.ready.complete: setStatus to ready stores the claim and a claimEvents entry with status ready', async () => {
@@ -637,6 +694,95 @@ async function submittedClaimWithTotal(db: AppDB): Promise<Claim> {
   await setStatus(db, claim.id, 'submitted', { submittedAt: 1, sentVia: 'mailto' })
   return (await getClaim(db, claim.id)) as Claim
 }
+
+/** A submitted claim whose single live invoice is `amount` (key names the document). */
+async function sentWithAmount(db: AppDB, key: string, amount: number): Promise<Claim> {
+  const claim = await newDraft(db)
+  await db.documents.put(invoice(`inv-${key}`, { amount }))
+  await attachDocuments(db, claim.id, [`inv-${key}`])
+  await setStatus(db, claim.id, 'ready')
+  await setStatus(db, claim.id, 'submitted', { submittedAt: 1, sentVia: 'mailto' })
+  return (await getClaim(db, claim.id)) as Claim
+}
+
+describe('claim-tracking.status: approved default, invalid moves, resync and archive lock', () => {
+  it('claim-tracking.status.approved-repo-default: approved without an amount takes the claim total for the claim and the event', async () => {
+    const db = freshDb()
+    await seedPersons(db)
+    const claim = await submittedClaimWithTotal(db)
+
+    const result = await setStatus(db, claim.id, 'approved')
+    expect(result.ok).toBe(true)
+    expect(await getClaim(db, claim.id)).toMatchObject({ status: 'approved', approvedAmount: 750000 })
+    const events = await listClaimEvents(db, claim.id)
+    expect(events[events.length - 1]).toMatchObject({ status: 'approved', amount: 750000 })
+  })
+
+  it('claim-tracking.status.invalid-transition: a paid claim refuses any new outcome and writes nothing', async () => {
+    const db = freshDb()
+    await seedPersons(db)
+    const claim = await submittedClaimWithTotal(db)
+    await setStatus(db, claim.id, 'approved', { approvedAmount: 750000 })
+    await setStatus(db, claim.id, 'paid')
+    const eventsBefore = await listClaimEvents(db, claim.id)
+    await db.outbox.clear()
+
+    const result = await setStatus(db, claim.id, 'approved', { approvedAmount: 750000 })
+    expect(result).toEqual({ ok: false, errors: { status: 'error.statusTransitionInvalid' } })
+    expect(await getClaim(db, claim.id)).toMatchObject({ status: 'paid' })
+    expect(await listClaimEvents(db, claim.id)).toHaveLength(eventsBefore.length)
+    expect(await db.outbox.count()).toBe(0)
+  })
+
+  it('claim-tracking.status.resync: two outcomes recorded offline are flushed by one sync and the outbox ends empty', async () => {
+    const db = freshDb()
+    await seedPersons(db)
+    const claim = await submittedClaimWithTotal(db)
+
+    const pushed: OutboxOp[][] = []
+    const adapter: SyncAdapter = {
+      name: 'test',
+      async push(ops) {
+        pushed.push(ops)
+        return { ok: ops.map((o) => o.id), failed: [] }
+      },
+    }
+    const engine = createSyncEngine(db, adapter)
+    await engine.flush()
+    expect(await db.outbox.count()).toBe(0)
+    pushed.length = 0
+
+    setOnline(false)
+    expect((await setStatus(db, claim.id, 'approved', { approvedAmount: 750000 })).ok).toBe(true)
+    expect((await setStatus(db, claim.id, 'paid')).ok).toBe(true)
+    expect(await db.outbox.count()).toBe(4)
+
+    setOnline(true)
+    await engine.flush()
+    expect(pushed.flat()).toHaveLength(4)
+    expect(await db.outbox.count()).toBe(0)
+  })
+
+  it('claim-tracking.archive.read-only: an archived rejected claim refuses reopen, undo and status change and changes nothing', async () => {
+    const db = freshDb()
+    await seedPersons(db)
+    const claim = await submittedClaimWithTotal(db)
+    await setStatus(db, claim.id, 'rejected', { rejectionReason: 'Từ chối' })
+    const archived = { ...((await getClaim(db, claim.id)) as Claim), archivedAt: 5, archivedDocuments: [] }
+    await db.claims.put(archived)
+    const eventsBefore = await listClaimEvents(db, claim.id)
+    await db.outbox.clear()
+
+    const locked = { ok: false, errors: { status: 'error.claimArchived' } }
+    expect(await reopenClaim(db, claim.id)).toEqual(locked)
+    expect(await undoOutcome(db, claim.id)).toEqual(locked)
+    expect(await setStatus(db, claim.id, 'draft')).toEqual(locked)
+
+    expect(await getClaim(db, claim.id)).toEqual(archived)
+    expect(await listClaimEvents(db, claim.id)).toHaveLength(eventsBefore.length)
+    expect(await db.outbox.count()).toBe(0)
+  })
+})
 
 describe('claim-tracking.status: setStatus applies the transition table and the outcome rules', () => {
   it('claim-tracking.status.invalid-transition: a refused transition writes no claim, event or op', async () => {
