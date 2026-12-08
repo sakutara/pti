@@ -1,4 +1,4 @@
-import { test, expect, type Download, type Page } from '@playwright/test'
+import { test, expect, type Download, type Locator, type Page } from '@playwright/test'
 import { PDFDocument } from 'pdf-lib'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -307,4 +307,89 @@ test.describe('claim-submission.originals: an inpatient claim reaches the origin
     await page.getByRole('button', { name: 'Đã nộp bản gốc hôm nay', exact: true }).click()
     await expect(page.getByText(/Đã ghi nhận ngày nộp bản gốc/)).toBeVisible()
   })
+})
+
+/** Sends an outpatient claim by mailto and opens its detail from the list (the claim is then "Đã gửi"). */
+async function sendOutpatientAndOpen(page: Page, shoot: (name: string) => Promise<void>) {
+  await warmServiceWorker(page)
+  await onboard(page)
+  await completeProfile(page)
+  await fillOutpatientUpToReview(page, shoot)
+  await buildAndSendByMailto(page, shoot, false)
+  await page.evaluate(() => {
+    location.hash = '#/claims'
+  })
+  await page.getByRole('link', { name: /Nguyễn Văn A · Ngoại trú/ }).click()
+  await expect(page.getByRole('heading', { name: 'Ngoại trú', exact: true })).toBeVisible()
+}
+
+/** Records "Từ chối" with a reason from the outcome form, then waits for the "Sửa kết quả" action to appear. */
+async function recordRejectedByMistake(page: Page) {
+  await page.getByLabel('Kết quả', { exact: true }).selectOption({ label: 'Từ chối' })
+  await page.getByLabel('Lý do', { exact: true }).fill('Ghi nhầm')
+  await page.getByRole('button', { name: 'Lưu kết quả', exact: true }).click()
+  await expect(page.getByRole('button', { name: 'Sửa kết quả', exact: true })).toBeVisible()
+}
+
+/** A touch target is visible and at least 44 px high. */
+async function expectTouchTarget(locator: Locator) {
+  await expect(locator).toBeVisible()
+  const box = await locator.boundingBox()
+  expect(box?.height ?? 0, 'height in px').toBeGreaterThanOrEqual(44)
+}
+
+test.describe('claim-tracking.correct: a wrongly recorded outcome is corrected', () => {
+  test.setTimeout(180_000)
+
+  test('claim-tracking.correct.rejected-to-approved: Từ chối is undone with Sửa kết quả, then recorded as approved; the timeline has no Từ chối', async ({
+    page,
+  }) => {
+    await sendOutpatientAndOpen(page, noShot)
+    await recordRejectedByMistake(page)
+
+    await page.getByRole('button', { name: 'Sửa kết quả', exact: true }).click()
+    const confirm = page.getByRole('group', { name: 'Sửa kết quả', exact: true })
+    await expect(confirm).toBeVisible()
+    await confirm.getByRole('button', { name: 'Hoàn tác', exact: true }).click()
+    await expect(page.getByRole('button', { name: 'Sửa kết quả', exact: true })).toHaveCount(0)
+    await expect(page.locator('#outcome-status')).toBeFocused()
+
+    await page.getByLabel('Kết quả', { exact: true }).selectOption({ label: 'Được duyệt' })
+    await page.getByLabel('Số tiền được duyệt', { exact: true }).fill('750000')
+    await page.getByRole('button', { name: 'Lưu kết quả', exact: true }).click()
+
+    const header = page.locator('header', { has: page.locator('#claim-detail-title') })
+    await expect(header).toContainText('Được duyệt')
+    await expect(page.getByText('Ghi nhầm', { exact: true })).toHaveCount(0)
+    const timeline = page.getByRole('list', { name: 'Lịch sử', exact: true })
+    await expect(timeline).toContainText('Đã gửi')
+    await expect(timeline).toContainText('Được duyệt')
+    await expect(timeline).not.toContainText('Từ chối')
+  })
+
+  for (const [viewport, size] of [
+    ['narrow', NARROW],
+    ['wide', WIDE],
+  ] as const) {
+    test(`claim-tracking.correct.layout.${viewport}: at ${size.width} px the undo actions and both confirm buttons are visible, at least 44 px high, with no horizontal scroll`, async ({
+      page,
+    }) => {
+      await page.setViewportSize(size)
+      const shoot = (name: string) => probe(page, viewport, name)
+      await sendOutpatientAndOpen(page, shoot)
+      await recordRejectedByMistake(page)
+
+      await expectTouchTarget(page.getByRole('button', { name: 'Sửa và nộp lại', exact: true }))
+      await expectTouchTarget(page.getByRole('button', { name: 'Sửa kết quả', exact: true }))
+      await page.getByRole('button', { name: 'Sửa kết quả', exact: true }).click()
+      const confirm = page.getByRole('group', { name: 'Sửa kết quả', exact: true })
+      await expect(confirm).toBeVisible()
+      await expectTouchTarget(confirm.getByRole('button', { name: 'Hoàn tác', exact: true }))
+      await expectTouchTarget(confirm.getByRole('button', { name: 'Hủy', exact: true }))
+      await shoot('undo-confirm')
+      if (viewport === 'wide') {
+        await expect(page.getByRole('link', { name: /Nguyễn Văn A · Ngoại trú/ })).toBeVisible()
+      }
+    })
+  }
 })
