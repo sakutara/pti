@@ -455,6 +455,51 @@ describe('claim-submission.ready: the review step', () => {
     expect(pdf.getPageCount()).toBe(1)
     expect((await db.claims.get(CLAIM))?.status).toBe('need_info')
   })
+
+  it('claim-submission.supplement.nothing-new: a need_info build with no new photo and no text shows the warning and stores nothing', async () => {
+    await seedComplete({ status: 'need_info', lastSubmittedFileIds: ['f-inv', 'f-bd', 'f-rx'], supplementText: '' })
+    render(<Review />)
+
+    const build = await screen.findByRole('button', { name: 'Dựng hai tệp PDF' })
+    await waitFor(() => expect(build).toBeEnabled())
+    fireEvent.click(build)
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('Thêm ảnh mới hoặc viết thông tin bổ sung')
+    const claimNow = await db.claims.get(CLAIM)
+    expect(claimNow?.bundleFileIds).toEqual([])
+    expect(claimNow?.status).toBe('need_info')
+  })
+
+  it('claim-submission.supplement.nothing-new: a need_info build with supplement text and no new photo is not blocked and builds the form alone', async () => {
+    await seedComplete({ status: 'need_info', lastSubmittedFileIds: ['f-inv', 'f-bd', 'f-rx'], supplementText: 'Bổ sung ghi chú' })
+    render(<Review />)
+
+    const build = await screen.findByRole('button', { name: 'Dựng hai tệp PDF' })
+    await waitFor(() => expect(build).toBeEnabled())
+    fireEvent.click(build)
+    await waitFor(async () => expect((await db.claims.get(CLAIM))?.bundleFileIds).toHaveLength(1))
+
+    expect(screen.queryByText('Thêm ảnh mới hoặc viết thông tin bổ sung')).not.toBeInTheDocument()
+    const [formFile] = await db.files.bulkGet((await db.claims.get(CLAIM))!.bundleFileIds)
+    expect(formFile?.kind).toBe('bundle')
+  })
+})
+
+describe('claim-tracking.reapply: the review note', () => {
+  it('claim-tracking.reapply.review-note: a reopened draft shows the reapply note', async () => {
+    await seedComplete({ status: 'draft', submittedAt: 1700000000000 })
+    render(<Review />)
+
+    expect(await screen.findByText('Nộp lại: gửi đầy đủ giấy yêu cầu và chứng từ.')).toBeInTheDocument()
+  })
+
+  it('claim-tracking.reapply.review-note: a draft never sent shows no reapply note', async () => {
+    await seedComplete({ status: 'draft', submittedAt: null })
+    render(<Review />)
+
+    await screen.findByRole('button', { name: 'Dựng hai tệp PDF' })
+    expect(screen.queryByText('Nộp lại: gửi đầy đủ giấy yêu cầu và chứng từ.')).not.toBeInTheDocument()
+  })
 })
 
 describe('claim-submission.send: the mailto flow and the review actions', () => {

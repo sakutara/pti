@@ -3,6 +3,7 @@ import { buildClaimFiles, canBuild, readiness, type ClaimContext } from '../../d
 import { db } from '../../db/db'
 import type { Account, Person } from '../../domain/types'
 import type { Claim } from '../../domain/claim-types'
+import { submissionKind } from '../../domain/claim-status'
 import type { DocumentRecord } from '../../domain/document-types'
 import type { FormFieldKey } from '../../domain/claim-form'
 import type { AdministratorConfig, ClaimRequirements } from '../../domain/requirements-schema'
@@ -136,6 +137,9 @@ export function StepReview({ claim, account, administrator, requirements, person
       </h2>
       {claim.status === 'need_info' ? (
         <p class="text-fluid-sm text-ink">{t('claim.review.supplementNote')}</p>
+      ) : null}
+      {submissionKind(claim) === 'reapply' ? (
+        <p class="text-fluid-sm text-ink">{t('claim.review.reapplyNote')}</p>
       ) : null}
 
       {missingCount > 0 ? (
