@@ -155,7 +155,7 @@ Quy ước chung cho mọi task:
   - UI: W2
   - Done when: hồ sơ đã lưu trữ hiện "Đã lưu trữ ngày …", bảng tóm tắt, không "Sửa và nộp lại"/"Sửa kết quả"/form kết quả
 
-- [ ] 6.4 `ClaimEndActions`: Lưu trữ / Xóa hồ sơ có xác nhận
+- [x] 6.4 `ClaimEndActions`: Lưu trữ / Xóa hồ sơ có xác nhận
   - Scenarios: claim-tracking.archive.run, claim-tracking.archive.cancel, claim-tracking.archive.rejected-warning, claim-tracking.archive.not-completed, claim-tracking.archive.a11y, claim-tracking.delete-completed.run, claim-tracking.delete-completed.cancel, claim-tracking.delete-completed.not-completed
   - Files: src/ui/ClaimEndActions.tsx, src/pages/ClaimsPage.tsx, tests/unit/claim-end-actions.test.tsx
   - Test: npx vitest run tests/unit/claim-end-actions.test.tsx tests/unit/claims-page.test.tsx && npx playwright test tests/e2e/claims.spec.ts --trace off
