@@ -355,7 +355,6 @@ test.describe('claim-tracking.correct: a wrongly recorded outcome is corrected',
     await expect(page.locator('#outcome-status')).toBeFocused()
 
     await page.getByLabel('Kết quả', { exact: true }).selectOption({ label: 'Được duyệt' })
-    await page.getByLabel('Số tiền được duyệt', { exact: true }).fill('750000')
     await page.getByRole('button', { name: 'Lưu kết quả', exact: true }).click()
 
     const header = page.locator('header', { has: page.locator('#claim-detail-title') })

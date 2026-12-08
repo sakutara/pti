@@ -4,6 +4,7 @@ import { db } from '../db/db'
 import { canTransition } from '../domain/claim-status'
 import type { Claim, ClaimStatus } from '../domain/claim-types'
 import { t } from '../i18n'
+import { formatVnd } from '../lib/money'
 import { IconButton } from './IconButton'
 
 /** Statuses the user records from the insurer's reply. Submitting (also after need_info) goes through the send step. */
@@ -38,7 +39,9 @@ export function OutcomeForm({ claim }: OutcomeFormProps) {
   }
 
   const chosen: ClaimStatus = next ?? options[0]
-  const needsAmount = chosen === 'approved' || chosen === 'partially_approved'
+  // Approved takes the whole claim total without asking (claim-tracking.status.approved-auto); only partial asks for an amount.
+  const approvedAuto = chosen === 'approved'
+  const needsAmount = chosen === 'partially_approved'
   const needsReason = chosen === 'partially_approved' || chosen === 'rejected'
   // need_info takes an optional note: what PTI asked for. It is stored as the rejection reason and the event note.
   const hasNote = needsReason || chosen === 'need_info'
@@ -50,12 +53,14 @@ export function OutcomeForm({ claim }: OutcomeFormProps) {
     try {
       const raw = amountText.trim()
       // A plain run of digits is a whole amount; anything else (a comma, a sign, a decimal) is refused by the repo.
-      const amount = raw === '' ? null : /^\d+$/.test(raw) ? Number(raw) : Number.NaN
+      const typed = raw === '' ? null : /^\d+$/.test(raw) ? Number(raw) : Number.NaN
+      const amount = approvedAuto ? claim.totalClaimed : typed
+      const hasAmount = approvedAuto || needsAmount
       const reason = reasonText.trim()
       const fields: StatusFields = {}
-      if (needsAmount) fields.approvedAmount = amount
+      if (hasAmount) fields.approvedAmount = amount
       if (hasNote) fields.rejectionReason = reason === '' ? null : reason
-      const eventAmount = needsAmount ? amount : chosen === 'paid' ? claim.approvedAmount : null
+      const eventAmount = hasAmount ? amount : chosen === 'paid' ? claim.approvedAmount : null
 
       const result = await setStatus(db, claim.id, chosen, fields, {
         note: hasNote ? reason : '',
@@ -96,6 +101,15 @@ export function OutcomeForm({ claim }: OutcomeFormProps) {
           ))}
         </select>
       </div>
+
+      {approvedAuto && (
+        <div class="flex flex-col gap-1">
+          <span class="text-fluid-sm text-ink-muted">{t('claim.outcome.amount')}</span>
+          <p class="text-fluid-base tabular-nums text-ink">
+            {t('claim.outcome.approvedAuto', { amount: formatVnd(claim.totalClaimed) })}
+          </p>
+        </div>
+      )}
 
       {needsAmount && (
         <div class="flex flex-col gap-1">
