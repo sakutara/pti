@@ -510,6 +510,44 @@ export async function archiveClaim(db: AppDB, claimId: string): Promise<ClaimRes
 }
 
 /**
+ * Deletes a completed claim (paid or rejected, archived or not; design Decision 10). One transaction: live documents
+ * are soft-deleted and their files purged; the bundle and last-submitted files are purged; every live event is
+ * soft-deleted; the claim is soft-deleted; the device-only unsaved Gmail marker is removed. Queues claim.delete,
+ * claimEvent.delete, document.delete and file.delete. A claim that is not completed writes nothing.
+ */
+export async function deleteCompletedClaim(db: AppDB, claimId: string): Promise<RepoResult> {
+  return db.transaction(
+    'rw',
+    [db.claims, db.claimEvents, db.documents, db.files, db.settings, db.outbox],
+    async (): Promise<RepoResult> => {
+      const claim = await liveClaim(db, claimId)
+      if (!claim) return { ok: false, errors: notFound }
+      if (!isCompleted(claim)) return { ok: false, errors: notCompletedError }
+
+      const t = now()
+      for (const doc of await listClaimDocuments(db, claimId)) {
+        await purgeFiles(db, doc.fileIds, t)
+        await db.documents.put({ ...doc, deleted: 1, updatedAt: t })
+        await enqueue(db, { type: 'document.delete', entity: 'document', entityId: doc.id, payload: { id: doc.id } })
+      }
+      await purgeFiles(db, claim.bundleFileIds, t)
+      await purgeFiles(db, claim.lastSubmittedFileIds, t)
+
+      const events = (await db.claimEvents.where('claimId').equals(claimId).toArray()).filter((e) => e.deleted === 0)
+      for (const event of events) {
+        await db.claimEvents.put({ ...event, deleted: 1, updatedAt: t })
+        await enqueue(db, { type: 'claimEvent.delete', entity: 'claimEvent', entityId: event.id, payload: { id: event.id } })
+      }
+
+      await db.claims.put({ ...claim, deleted: 1, updatedAt: t })
+      await enqueue(db, { type: 'claim.delete', entity: 'claim', entityId: claimId, payload: { id: claimId } })
+      await db.settings.delete(unsavedKey(claimId))
+      return { ok: true }
+    },
+  )
+}
+
+/**
  * Moves a claim to a new status and stores a claimEvents entry, with the claim's fields written
  * together. Queues `claim.upsert` and `claimEvent.upsert` in the same transaction.
  */

@@ -9,6 +9,7 @@ import {
   archiveClaim,
   claimStorage,
   createDraft,
+  deleteCompletedClaim,
   reopenClaim,
   setStatus,
   undoOutcome,
@@ -417,5 +418,181 @@ describe('claim-tracking.archive: archiving a completed claim', () => {
     await engine.flush()
     expect(await db.outbox.count()).toBe(0)
     expect(pushed.flat()).toHaveLength(15)
+  })
+})
+
+describe('claim-tracking.delete-completed: deleting a completed claim', () => {
+  it('claim-tracking.delete-completed.run: deletes a paid claim with its documents, events and files and keeps every other field', async () => {
+    const db = freshDb()
+    await seedPersons(db)
+    const claim = await seedClaim(db, 'paid', { approvedAmount: 750000 })
+    // The scenario's claim has 3 documents (5 files) and 4 events.
+    await db.documents.delete('doc-4')
+    await db.files.delete('f-6')
+    await db.claimEvents.bulkPut([
+      claimEvent('ev-3', claim.id, 'paid', 300, null),
+      claimEvent('ev-4', claim.id, 'paid', 400, null),
+    ])
+    const eventsBefore = await db.claimEvents.toArray()
+
+    const result = await deleteCompletedClaim(db, claim.id)
+    expect(result).toEqual({ ok: true })
+
+    // The claim is a tombstone; every other field stays as it was.
+    expect(await db.claims.get(claim.id)).toEqual({ ...claim, deleted: 1, updatedAt: expect.any(Number) })
+    // The 4 events are tombstones with their other fields unchanged.
+    const events = await db.claimEvents.toArray()
+    expect(events.map((e) => ({ ...e, deleted: 0, updatedAt: 0 }))).toEqual(
+      eventsBefore.map((e) => ({ ...e, deleted: 0, updatedAt: 0 })),
+    )
+    expect(events.every((e) => e.deleted === 1)).toBe(true)
+    // The 3 documents are tombstones and their 5 files are emptied.
+    const docs = await db.documents.where('claimId').equals(claim.id).toArray()
+    expect(docs).toHaveLength(3)
+    expect(docs.every((d) => d.deleted === 1)).toBe(true)
+    const docFiles = await db.files.bulkGet(['f-1', 'f-2', 'f-3', 'f-4', 'f-5'])
+    expect(docFiles.every((f) => f?.deleted === 1 && f.bytes === 0 && f.blob.size === 0)).toBe(true)
+    // The bundle files and the last-submitted files are purged too.
+    const claimFiles = await db.files.bulkGet(['b-1', 'b-2', 's-1', 's-2'])
+    expect(claimFiles.every((f) => f?.deleted === 1 && f.bytes === 0 && f.blob.size === 0)).toBe(true)
+    // The unsaved Gmail marker of this claim is removed.
+    expect(await db.settings.get(`gmailSentUnsaved:${claim.id}`)).toBeUndefined()
+    // One claim.delete, one claimEvent.delete per event, one document.delete per document, one file.delete per file.
+    const types = await outboxTypes(db)
+    expect(types.filter((t) => t === 'claim.delete')).toHaveLength(1)
+    expect(types.filter((t) => t === 'claimEvent.delete')).toHaveLength(4)
+    expect(types.filter((t) => t === 'document.delete')).toHaveLength(3)
+    expect(types.filter((t) => t === 'file.delete')).toHaveLength(9)
+  })
+
+  it('claim-tracking.delete-completed.archived: deletes an archived rejected claim and its events', async () => {
+    const db = freshDb()
+    await seedPersons(db)
+    const claim = await seedClaim(db, 'rejected', { rejectionReason: 'hồ sơ thiếu' })
+    expect((await archiveClaim(db, claim.id)).ok).toBe(true)
+    const eventsBefore = await db.claimEvents.toArray()
+    await db.outbox.clear()
+
+    expect(await deleteCompletedClaim(db, claim.id)).toEqual({ ok: true })
+
+    expect((await db.claims.get(claim.id))?.deleted).toBe(1)
+    const events = await db.claimEvents.toArray()
+    expect(events.every((e) => e.deleted === 1)).toBe(true)
+    expect(events.map((e) => ({ ...e, deleted: 0, updatedAt: 0 }))).toEqual(
+      eventsBefore.map((e) => ({ ...e, deleted: 0, updatedAt: 0 })),
+    )
+    const types = await outboxTypes(db)
+    expect(types.filter((t) => t === 'claim.delete')).toHaveLength(1)
+    expect(types.filter((t) => t === 'claimEvent.delete')).toHaveLength(2)
+    expect(types.filter((t) => t === 'document.delete')).toHaveLength(0)
+    expect(types.filter((t) => t === 'file.delete')).toHaveLength(0)
+  })
+
+  it.each(NOT_COMPLETED)(
+    'claim-tracking.delete-completed.not-completed: deleting a claim in %s returns error.claimNotCompleted and writes nothing',
+    async (status) => {
+      const db = freshDb()
+      await seedPersons(db)
+      const claim = await seedClaim(db, status)
+      const before = await snapshot(db)
+
+      const result = await deleteCompletedClaim(db, claim.id)
+      expect(result).toEqual({ ok: false, errors: { status: 'error.claimNotCompleted' } })
+
+      expect(await snapshot(db)).toEqual(before)
+      expect(await db.outbox.count()).toBe(0)
+      expect((await db.claims.get(claim.id))?.deleted).toBe(0)
+    },
+  )
+
+  it('claim-tracking.delete-completed.scope: deleting a paid claim leaves the other claim of the person, its files and the card file unchanged, bytes included', async () => {
+    const db = freshDb()
+    await seedPersons(db)
+    await db.persons.put(person(HOLDER, { cardFrontFileId: 'card-1' }))
+    await db.files.put(file('card-1', 'person', HOLDER, 80, 'card-front'))
+    const paid = await seedClaim(db, 'paid')
+    const other = await seedClaim(db, 'draft', { bundleFileIds: [], lastSubmittedFileIds: [], submittedAt: null, sentVia: null })
+    await db.documents.put(document('doc-other', { claimId: other.id, fileIds: ['o-1'], createdAt: 9 }))
+    await db.files.put(file('o-1', 'document', 'doc-other', 120))
+    await db.claimEvents.put(claimEvent('ev-other', other.id, 'draft', 150, null))
+    await db.outbox.clear()
+
+    const otherBefore = {
+      claim: await db.claims.get(other.id),
+      docs: await db.documents.where('claimId').equals(other.id).toArray(),
+      events: await db.claimEvents.where('claimId').equals(other.id).toArray(),
+      files: (await db.files.bulkGet(['o-1', 'card-1'])).map((f) => f && { ...f, blob: undefined, size: f.blob.size }),
+      cardBytes: await (await db.files.get('card-1'))?.blob.text(),
+    }
+    expect(otherBefore.files[1]?.bytes).toBe(80)
+    expect(otherBefore.files[0]?.bytes).toBe(120)
+
+    expect(await deleteCompletedClaim(db, paid.id)).toEqual({ ok: true })
+
+    expect(await db.claims.get(other.id)).toEqual(otherBefore.claim)
+    expect(await db.documents.where('claimId').equals(other.id).toArray()).toEqual(otherBefore.docs)
+    expect(await db.claimEvents.where('claimId').equals(other.id).toArray()).toEqual(otherBefore.events)
+    const filesAfter = (await db.files.bulkGet(['o-1', 'card-1'])).map((f) => f && { ...f, blob: undefined, size: f.blob.size })
+    expect(filesAfter).toEqual(otherBefore.files)
+    expect(await (await db.files.get('card-1'))?.blob.text()).toBe(otherBefore.cardBytes)
+    // Only the deleted claim's ops were queued.
+    const ops = await db.outbox.toArray()
+    expect(ops.every((op) => op.entityId !== other.id && op.entityId !== 'o-1' && op.entityId !== 'card-1')).toBe(true)
+  })
+
+  it('claim-tracking.delete-completed.offline: deleting offline queues one claim.delete, one claimEvent.delete per event, one document.delete per document and one file.delete per file', async () => {
+    const db = freshDb()
+    await seedPersons(db)
+    const claim = await seedClaim(db, 'paid')
+
+    setOnline(false)
+    expect(await deleteCompletedClaim(db, claim.id)).toEqual({ ok: true })
+
+    const types = await outboxTypes(db)
+    expect(types).toHaveLength(17)
+    expect(types.filter((t) => t === 'claim.delete')).toHaveLength(1)
+    expect(types.filter((t) => t === 'claimEvent.delete')).toHaveLength(2)
+    expect(types.filter((t) => t === 'document.delete')).toHaveLength(4)
+    expect(types.filter((t) => t === 'file.delete')).toHaveLength(10)
+  })
+
+  it('claim-tracking.delete-completed.offline: a failing outbox write leaves the claim, its events, documents and files untouched', async () => {
+    const db = freshDb()
+    await seedPersons(db)
+    const claim = await seedClaim(db, 'paid')
+    const before = await snapshot(db)
+
+    const add = vi.spyOn(db.outbox, 'add').mockRejectedValueOnce(new Error('quota exceeded'))
+    await expect(deleteCompletedClaim(db, claim.id)).rejects.toThrow('quota exceeded')
+    add.mockRestore()
+
+    expect(await snapshot(db)).toEqual(before)
+  })
+
+  it('claim-tracking.delete-completed.resync: a claim deleted offline has its ops flushed and the outbox emptied', async () => {
+    const db = freshDb()
+    await seedPersons(db)
+    const claim = await seedClaim(db, 'paid')
+
+    const pushed: OutboxOp[][] = []
+    const adapter: SyncAdapter = {
+      name: 'test',
+      async push(ops) {
+        pushed.push(ops)
+        return { ok: ops.map((o) => o.id), failed: [] }
+      },
+    }
+    const engine = createSyncEngine(db, adapter)
+    await engine.flush()
+    pushed.length = 0
+
+    setOnline(false)
+    expect(await deleteCompletedClaim(db, claim.id)).toEqual({ ok: true })
+    expect(await db.outbox.count()).toBe(17)
+
+    setOnline(true)
+    await engine.flush()
+    expect(await db.outbox.count()).toBe(0)
+    expect(pushed.flat()).toHaveLength(17)
   })
 })
