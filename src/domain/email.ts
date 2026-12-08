@@ -2,6 +2,7 @@
 import { formatDateVi } from '../lib/format-date'
 import { formatVnd } from '../lib/money'
 import type { Claim } from './claim-types'
+import { submissionKind, type SubmissionKind } from './claim-status'
 import type { AdministratorConfig } from './requirements-schema'
 import type { Account, Person } from './types'
 
@@ -102,7 +103,14 @@ function subjectOf(input: ComposeInput): string {
     .replaceAll('{patientName}', person.fullName)
     .replaceAll('{contractCode}', person.contractCode ?? '')
     .replaceAll('{policyholderName}', person.policyholderName ?? '')
-  return claim.status === 'need_info' ? `[Bổ sung] ${base}` : base
+  const prefix: Record<SubmissionKind, string> = { first: '', supplement: '[Bổ sung] ', reapply: '[Nộp lại] ' }
+  return `${prefix[submissionKind(claim)]}${base}`
+}
+
+const OPENING_LINE: Record<SubmissionKind, string> = {
+  first: 'Gửi hồ sơ yêu cầu bồi thường',
+  supplement: 'Bổ sung hồ sơ yêu cầu bồi thường',
+  reapply: 'Nộp lại hồ sơ yêu cầu bồi thường',
 }
 
 function invoiceLines(invoices: readonly EmailInvoice[], mode: BodyMode): string[] {
@@ -118,10 +126,14 @@ function invoiceLines(invoices: readonly EmailInvoice[], mode: BodyMode): string
 function bodyOf(input: ComposeInput, mode: BodyMode): string {
   const { claim, person, fileNames } = input
   const holder = input.holder ?? person
+  const kind = submissionKind(claim)
+  const supplement = (claim.supplementText ?? '').trim()
+  const supplementLines = kind !== 'first' && supplement !== '' ? ['Thông tin bổ sung:', supplement] : []
   const lines = [
     'Kính gửi PTI,',
     '',
-    `Gửi hồ sơ yêu cầu bồi thường: ${claim.reason}.`,
+    `${OPENING_LINE[kind]}: ${claim.reason}.`,
+    ...supplementLines,
     `Người được bảo hiểm: ${person.fullName}`,
     `Nhân viên: ${holder.fullName}`,
     `Ngày điều trị: ${formatDateVi(claim.treatmentDate)}`,
