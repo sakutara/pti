@@ -32,7 +32,7 @@ import { OriginalsStep } from '../ui/OriginalsStep'
 import { OutcomeForm } from '../ui/OutcomeForm'
 import { OutcomeUndo } from '../ui/OutcomeUndo'
 import { Timeline } from '../ui/Timeline'
-import { categoryLabel, documentName, useFilePreview, useLive } from '../ui/DocumentCard'
+import { documentName, useFilePreview, useLive } from '../ui/DocumentCard'
 import { DocumentViewer } from '../ui/DocumentViewer'
 
 const GROUPS: readonly StatusGroup[] = ['active', 'drafting', 'inProgress', 'rejected', 'done']
@@ -213,10 +213,10 @@ function DocumentThumb({ doc, onOpen }: { doc: DocumentRecord; onOpen: () => voi
       onClick={onOpen}
       class="flex min-h-11 min-w-0 flex-col gap-1 rounded-lg text-left text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
     >
-      <span class="block aspect-[3/4] w-full overflow-hidden rounded-lg bg-surface-2">
+      <span class="block aspect-[3/4] w-full overflow-hidden rounded-lg bg-surface">
         {thumb ? <img src={thumb} alt="" class="size-full object-cover" /> : null}
       </span>
-      <span class="truncate text-fluid-sm">{categoryLabel(doc.category)}</span>
+      <span class="truncate text-fluid-sm">{documentName(doc)}</span>
     </button>
   )
 }

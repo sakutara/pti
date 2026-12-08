@@ -938,6 +938,7 @@ describe('document-library.view: thumbnails in the claim detail', () => {
     render(<ClaimsPage today={TODAY} />)
 
     const thumb = await screen.findByRole('button', { name: /^Xem Hóa đơn/ })
+    expect(within(thumb).getByText('Hóa đơn, 15/11/2026, 750.000 đ')).toBeVisible()
     thumb.focus()
     fireEvent.click(thumb)
 
