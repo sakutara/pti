@@ -249,3 +249,62 @@ describe('claim-submission.email: stored routing', () => {
     })
   })
 })
+
+describe('claim-submission.email: supplement and reapply sections', () => {
+  const REAPPLIED = claimOf({ status: 'draft', submittedAt: 1000 })
+
+  it('claim-tracking.reapply.send: a reopened claim gets the "[Nộp lại] " prefix, the explanation under "Thông tin bổ sung:" and all files', () => {
+    const email = compose({
+      claim: claimOf({ ...REAPPLIED, supplementText: 'Đã bổ sung chỉ định' }),
+      fileNames: ['GYC bồi thường kính mắt.pdf', 'Chứng từ 1.pdf', 'Chứng từ 2.pdf'],
+    })
+    expect(email.subject).toBe('[Nộp lại] HS YCBT – Nguyễn Văn A – HD-001 – Công ty Mẫu')
+    expect(email.body).toContain('Thông tin bổ sung:')
+    expect(email.body).toContain('Đã bổ sung chỉ định')
+    expect(email.body).toContain('Chứng từ 2.pdf')
+    expect(email.body).toContain('Nộp lại hồ sơ yêu cầu bồi thường: kính mắt.')
+  })
+
+  it('claim-submission.supplement.subject: a supplement claim with text keeps the "[Bổ sung] " prefix and line 3 says "Bổ sung hồ sơ"', () => {
+    const email = compose({
+      claim: claimOf({ status: 'need_info', supplementText: 'Mã chẩn đoán đúng là J02.9' }),
+    })
+    expect(email.subject.startsWith('[Bổ sung] HS YCBT – ')).toBe(true)
+    expect(email.body).toContain('Bổ sung hồ sơ yêu cầu bồi thường: kính mắt.')
+    expect(email.body).toContain('Thông tin bổ sung:')
+    expect(email.body).toContain('Mã chẩn đoán đúng là J02.9')
+  })
+
+  it('claim-submission.supplement.first-ignores-text: a claim never submitted has no "Thông tin bổ sung:" section even with text', () => {
+    const email = compose({ claim: claimOf({ status: 'ready', supplementText: 'Ghi chú' }) })
+    expect(email.subject).toBe('HS YCBT – Nguyễn Văn A – HD-001 – Công ty Mẫu')
+    expect(email.body).toContain('Gửi hồ sơ yêu cầu bồi thường: kính mắt.')
+    expect(email.body).not.toContain('Thông tin bổ sung:')
+    expect(email.body).not.toContain('Ghi chú')
+  })
+
+  it('claim-submission.supplement.text-only: the section sits right after line 3 and stays in the mailto body when the body is cut', () => {
+    const email = compose({
+      claim: claimOf({
+        ...REAPPLIED,
+        facilityName: 'Phòng khám rất dài '.repeat(200),
+        supplementText: 'Đã bổ sung chỉ định',
+      }),
+    })
+    const lines = email.body.split('\n')
+    expect(lines[2]).toBe('Nộp lại hồ sơ yêu cầu bồi thường: kính mắt.')
+    expect(lines[3]).toBe('Thông tin bổ sung:')
+    expect(lines[4]).toBe('Đã bổ sung chỉ định')
+    expect(email.mailto.length).toBeLessThanOrEqual(1800)
+    expect(mailtoParams(email.mailto).body).toBe(email.body)
+    expect(email.body).toContain('Đã bổ sung chỉ định')
+  })
+
+  it('claim-submission.supplement.text-only: a blank supplement text adds no section, and a missing one reads as null', () => {
+    const blank = compose({ claim: claimOf({ ...REAPPLIED, supplementText: '   ' }) })
+    expect(blank.body).not.toContain('Thông tin bổ sung:')
+    const missing = compose({ claim: claimOf({ status: 'need_info' }) })
+    expect(missing.body).not.toContain('Thông tin bổ sung:')
+    expect(missing.body).toContain('Bổ sung hồ sơ yêu cầu bồi thường: kính mắt.')
+  })
+})
