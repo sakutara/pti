@@ -17,15 +17,17 @@ export const PROGRESS_POLL_MS = 1000
 export interface StepReadingProps {
   claim: Claim
   facilities: readonly Facility[]
-  /** Called when the check step should open: every page is read and the claim filled, or the user skipped. */
+  /** Full access only: the claim is filled from the pages. A supplement keeps the answers the user has typed. */
+  canFill: boolean
+  /** Called when the check step should open: every page is read (and the claim filled, if allowed), or the user skipped. */
   onDone(): void
 }
 
 /**
  * Step 2: the pages are read on the device. Shows the progress and, while the model is not downloaded, the offer to
- * download it. When the last page is read the claim is filled from the pages; skipping fills nothing.
+ * download it. When the last page is read the claim is filled from the pages (when `canFill`); skipping fills nothing.
  */
-export function StepReading({ claim, facilities, onDone }: StepReadingProps) {
+export function StepReading({ claim, facilities, canFill, onDone }: StepReadingProps) {
   const [progress, setProgress] = useState({ total: 0, pending: 0 })
   const model = ocrModel.value
   const ready = model.state === 'ready'
@@ -49,7 +51,7 @@ export function StepReading({ claim, facilities, onDone }: StepReadingProps) {
       setProgress(next)
       if (next.total > 0 && next.pending === 0 && !prepared.current) {
         prepared.current = true
-        await prepareClaim(db, claim.id, facilities, todayIso())
+        if (canFill) await prepareClaim(db, claim.id, facilities, todayIso())
         if (alive) doneRef.current()
       }
     }
@@ -59,7 +61,7 @@ export function StepReading({ claim, facilities, onDone }: StepReadingProps) {
       alive = false
       clearInterval(timer)
     }
-  }, [claim.id, facilities])
+  }, [claim.id, facilities, canFill])
 
   const done = progress.total - progress.pending
   const [skipError, setSkipError] = useState<string | null>(null)

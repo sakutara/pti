@@ -450,12 +450,73 @@ describe('claims.wizard.fields: treatment step and resume', () => {
     expect(await screen.findByLabelText('Lý do (ngắn gọn)')).toBeDisabled()
   })
 
-  it('claims.docs.attach: a need_info claim only accepts documents, so its treatment fields stay read-only', async () => {
+  it('claims.docs.attach: a need_info claim takes photos at the capture step and keeps its status', async () => {
+    const claim = await seedClaim({ wizardStep: 0, status: 'need_info', reason: 'Đau họng' })
+    setRoute(`/claims/${claim.id}/edit`)
+    render(<ClaimWizard />)
+
+    expect(await screen.findByRole('button', { name: 'Chọn ảnh hoặc PDF' })).toBeEnabled()
+    expect(screen.getByText('Hồ sơ đang cần bổ sung: sửa được thông tin (trừ loại hồ sơ) và thêm chứng từ, trạng thái giữ nguyên.')).toBeInTheDocument()
+  })
+})
+
+describe('claim-submission.supplement: a claim that needs information', () => {
+  it('claim-submission.supplement.fields: the reason is editable, the type is locked with its note, and the status stays need_info', async () => {
     const claim = await seedClaim({ wizardStep: 2, status: 'need_info', reason: 'Đau họng' })
     setRoute(`/claims/${claim.id}/edit`)
     render(<ClaimWizard />)
 
-    expect(await screen.findByLabelText('Lý do (ngắn gọn)')).toBeDisabled()
+    const reason = await screen.findByLabelText('Lý do (ngắn gọn)')
+    expect(reason).toBeEnabled()
+    expect(screen.getByRole('button', { name: 'Ngoại trú' })).toBeDisabled()
+    expect(screen.getByText('Loại hồ sơ không đổi được khi bổ sung.')).toBeInTheDocument()
+
+    fireEvent.input(reason, { target: { value: 'Đau bụng' } })
+    await waitFor(async () => {
+      expect(await db.claims.get(claim.id)).toMatchObject({ reason: 'Đau bụng', status: 'need_info' })
+    })
+  })
+
+  it('claim-submission.supplement.fields: adding a photo at the capture step still works', async () => {
+    const claim = await seedClaim({ wizardStep: 0, status: 'need_info' })
+    setRoute(`/claims/${claim.id}/edit`)
+    render(<ClaimWizard />)
+
+    await screen.findByRole('button', { name: 'Chọn ảnh hoặc PDF' })
+    const picker = document.querySelector('[data-testid="claim-pick"]') as HTMLInputElement
+    fireEvent.change(picker, { target: { files: [pickedFile()] } })
+
+    await waitFor(async () => {
+      const docs = await db.documents.toArray()
+      expect(docs.filter((doc) => doc.claimId === claim.id)).toHaveLength(1)
+    })
+    expect((await db.claims.get(claim.id))?.status).toBe('need_info')
+  })
+
+  it('claim-submission.supplement.no-reread: reading a new page keeps the diagnosis and reason the user typed', async () => {
+    ocrModel.value = { state: 'ready', loaded: 0, total: OCR_MODEL_BYTES }
+    const claim = await seedClaim({
+      wizardStep: 1,
+      status: 'need_info',
+      reason: 'Đau họng',
+      diagnosis: 'Chẩn đoán tự nhập',
+    })
+    await seedDoc({
+      claimId: claim.id,
+      category: 'prescription',
+      ocrStatus: 'done',
+      ocrText: ocrDocs.prescription.join('\n'),
+      docDate: '2026-11-15',
+      fileIds: ['file-1'],
+    })
+    setRoute(`/claims/${claim.id}/edit`)
+    render(<ClaimWizard />)
+
+    expect(await screen.findByText('Bước 3 / 3: Kiểm tra và gửi')).toBeInTheDocument()
+    expect(screen.getByDisplayValue('Chẩn đoán tự nhập')).toBeInTheDocument()
+    expect(screen.getByDisplayValue('Đau họng')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Đọc lại từ chứng từ' })).toBeNull()
+    expect(await db.claims.get(claim.id)).toMatchObject({ diagnosis: 'Chẩn đoán tự nhập', reason: 'Đau họng' })
   })
 })
 

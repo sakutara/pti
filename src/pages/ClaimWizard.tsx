@@ -77,22 +77,23 @@ export async function loadClaimDatasets(administratorId: string): Promise<Result
 
 /**
  * How much of the claim the user may change. draft and ready: everything (a ready claim goes back to draft on the first
- * change); need_info: documents only, the status stays; submitted and later: nothing.
+ * change); need_info: a supplement (the fields except the type, and the photos), the status stays; submitted and later:
+ * nothing.
  */
-export type Access = 'full' | 'documents' | 'none'
+export type Access = 'full' | 'supplement' | 'none'
 
 export function accessOf(status: ClaimStatus | undefined): Access {
   if (status === undefined || status === 'draft' || status === 'ready') return 'full'
-  if (status === 'need_info') return 'documents'
+  if (status === 'need_info') return 'supplement'
   return 'none'
 }
 
 /**
- * Whether a step may be changed under the given access. Under documents access only the capture step (0) may change;
- * the document parts of the check step follow the same rule, the fields of the check step need full access.
+ * Whether a step may be changed under the given access. Under supplement access the capture step (0) and the document
+ * parts of the check step may change; the fields of the check step follow `fieldsEditable`, the type needs full access.
  */
 export const stepWritable = (access: Access, step: number): boolean =>
-  access === 'full' || (access === 'documents' && step === 0)
+  access === 'full' || (access === 'supplement' && step === 0)
 
 /** True when the patch changes a value of the claim. Moving the wizard step alone is not an edit. */
 export function changesClaim(claim: Claim, patch: ClaimPatch): boolean {
@@ -199,7 +200,9 @@ export function ClaimWizard() {
   const ready: Account = account
   const personList = persons ?? []
   const docs = documents ?? []
-  const fieldsEditable = access === 'full'
+  // Supplement access edits the treatment fields but not the claim type, and never re-reads the pages into the fields.
+  const typeEditable = access === 'full'
+  const fieldsEditable = access !== 'none'
   const documentsEditable = stepWritable(access, 0)
   const view: Claim | null = claim ? ({ ...claim, ...pending } as Claim) : null
   const person = view ? (personList.find((p) => p.id === view.personId) ?? null) : null
@@ -245,14 +248,23 @@ export function ClaimWizard() {
     }
     if (!claim) return null
     if (step === 1) {
-      return <StepReading claim={claim} facilities={data.facilities} onDone={() => setStep(2)} />
+      return (
+        <StepReading
+          claim={claim}
+          facilities={data.facilities}
+          canFill={access === 'full'}
+          onDone={() => setStep(2)}
+        />
+      )
     }
     if (!view) return null
     return (
       <StepCheck
         claim={view}
+        typeEditable={typeEditable}
         fieldsEditable={fieldsEditable}
         documentsEditable={documentsEditable}
+        canReread={access === 'full'}
         account={ready}
         administrator={data.administrator}
         requirements={data.requirements}
@@ -321,7 +333,7 @@ export function ClaimWizard() {
             {t('claim.readOnly')}
           </p>
         )}
-        {claim && access === 'documents' && (
+        {claim && access === 'supplement' && (
           <p role="status" class="rounded-xl bg-surface-2 p-3 text-fluid-sm text-ink">
             {t('claim.needInfoNote')}
           </p>
