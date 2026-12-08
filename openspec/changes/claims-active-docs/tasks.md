@@ -183,7 +183,7 @@ Quy ước chung cho mọi task:
 
 ## 8. Luồng trong hồ sơ
 
-- [ ] 8.1 Thẻ trang: xác nhận gỡ, đọc lại, mở trình xem
+- [x] 8.1 Thẻ trang: xác nhận gỡ, đọc lại, mở trình xem
   - Scenarios: document-library.remove.confirm, document-library.remove.a11y, claims.docs.remove-cancel, document-library.edit.category, document-ocr.queue.failure, document-ocr.queue.retry
   - Files: src/ui/wizard/ClaimPages.tsx, src/ui/ConfirmRemove.tsx, tests/unit/claim-pages.test.tsx, tests/unit/claim-wizard.test.tsx
   - Test: npx vitest run tests/unit/claim-pages.test.tsx tests/unit/claim-wizard.test.tsx && npx playwright test tests/e2e/claims.spec.ts --trace off
