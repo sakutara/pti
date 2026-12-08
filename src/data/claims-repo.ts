@@ -8,10 +8,16 @@ import {
   type ClaimStatus,
   type ClaimType,
 } from '../domain/claim-types'
-import type { DocumentRecord } from '../domain/document-types'
+import type { DocCategory, DocumentRecord } from '../domain/document-types'
 import { canTransition, undoTarget, validateOutcome } from '../domain/claim-status'
 import { claimTotal, recomputeClaimTotal } from './claim-totals'
 import { discardBundle } from './files-repo'
+import {
+  storeClaimFiles,
+  type AddFilesResult,
+  type DocumentDeps,
+  type PickedFile,
+} from './documents-repo'
 import { t } from '../i18n'
 
 export type ClaimResult = { ok: true; claim: Claim } | { ok: false; errors: Record<string, string> }
@@ -316,6 +322,28 @@ export async function attachDocuments(db: AppDB, claimId: string, documentIds: R
     await afterDocumentsChanged(db, claim, moved.length > 0, t)
     return { ok: true, claim: (await liveClaim(db, claimId)) ?? claim }
   })
+}
+
+/**
+ * Adds picked photos or PDFs to a claim that takes documents (draft, ready, need_info). Each file becomes a document of
+ * the claim and of its insured person, written with its file in one transaction that checks the claim again.
+ * Duplicates are checked within the claim only.
+ */
+export async function addClaimFiles(
+  db: AppDB,
+  claimId: string,
+  files: ReadonlyArray<PickedFile>,
+  input: { category: DocCategory; read?: boolean },
+  deps?: DocumentDeps,
+): Promise<AddFilesResult | { ok: false; errors: Record<string, string> }> {
+  const claim = await liveClaim(db, claimId)
+  if (!claim) return { ok: false, errors: notFound }
+  if (!DOCUMENTS_EDITABLE.includes(claim.status)) return { ok: false, errors: locked }
+  const gate = (stored: Claim | undefined) => {
+    if (!stored || stored.deleted === 1) return notFound
+    return DOCUMENTS_EDITABLE.includes(stored.status) ? null : locked
+  }
+  return storeClaimFiles(db, { id: claimId, gate }, files, { ...input, personId: claim.personId }, deps)
 }
 
 /** Returns documents of the claim to the library. Their fields and files stay as they are. */
