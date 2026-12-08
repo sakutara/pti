@@ -42,7 +42,7 @@ generated: { by: claude-opus-5-5, at: 2026-11-26T01:25:41Z }
 | check | xác nhận số tiền | dấu tích | DocumentEditor |
 | ocr-run | đọc lại | khung quét | DocumentEditor |
 | model-download | tải bộ đọc chữ | mũi tên xuống vào chip | OcrModelBanner |
-| claim-add | tạo hồ sơ mới | tờ giấy + dấu cộng | ClaimsPage, Trang chủ |
+| claim-add | tạo hồ sơ mới; bổ sung / sửa và nộp lại | tờ giấy + dấu cộng | ClaimsPage, Trang chủ, chi tiết claim |
 | receipt | hướng dẫn xuất hóa đơn | hóa đơn mép răng cưa | Trang chủ, StepDocuments |
 | copy | copy một giá trị | hai tờ chồng | InvoiceGuide, SendSteps |
 | gmail-connect | kết nối Gmail | phong bì + móc xích | cài đặt claim, SendSteps |
@@ -57,4 +57,5 @@ generated: { by: claude-opus-5-5, at: 2026-11-26T01:25:41Z }
 | mail-sent | xác nhận đã gửi | phong bì + dấu tích | SendSteps |
 | share | chia sẻ PDF | ba chấm nối nhau | SendSteps |
 | status-edit | ghi kết quả | bút trên dòng kẻ | chi tiết claim |
+| undo | sửa kết quả vừa ghi (hoàn tác) | mũi tên cong quay lại | chi tiết claim (claim-status-reapply) |
 | clock-alert | quá hạn phản hồi | đồng hồ + dấu than | danh sách, chi tiết claim |
