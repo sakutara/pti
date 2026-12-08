@@ -58,4 +58,5 @@ generated: { by: claude-opus-5-5, at: 2026-11-26T01:25:41Z }
 | share | chia sẻ PDF | ba chấm nối nhau | SendSteps |
 | status-edit | ghi kết quả | bút trên dòng kẻ | chi tiết claim |
 | undo | sửa kết quả vừa ghi (hoàn tác) | mũi tên cong quay lại | chi tiết claim (claim-status-reapply) |
+| archive | lưu trữ hồ sơ đã hoàn thành (xóa ảnh, giữ thông tin) | hộp lưu trữ có nắp và tay cầm | chi tiết claim (claims-active-docs) |
 | clock-alert | quá hạn phản hồi | đồng hồ + dấu than | danh sách, chi tiết claim |

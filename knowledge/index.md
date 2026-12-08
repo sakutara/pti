@@ -23,6 +23,7 @@ okf_version: "0.2"
 * [0016 Branch cục bộ, PR trên máy](decisions/0016-local-branches-orchestra.md) - Worktree mỗi task, TL merge, remote chỉ có main
 * [0014 Bản đồ CSYT](decisions/0014-facility-map.md) - Google Maps, toạ độ Nominatim, vị trí chỉ trong bộ nhớ
 * [0015 Ảnh thẻ lên đầu, cài đặt dùng chung](decisions/0015-card-first-shared-settings.md) - Chỉ mặt trước + OCR, Marsh cố định, ngân hàng chỉ của nhân viên
+* [0017 Chứng từ thuộc hồ sơ](decisions/0017-claim-scoped-documents.md) - Bỏ kho chung, tự dọn chứng từ không dùng, lưu trữ/xóa hồ sơ đã xong
 * [0012 Phạm vi và các điểm đã chốt](decisions/0012-scope-answers.md) - Không làm tai nạn/tử vong, con đến 25 tuổi, dữ liệu công khai
 
 # Domain
