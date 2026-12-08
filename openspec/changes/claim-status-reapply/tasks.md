@@ -95,7 +95,7 @@ hồ sơ và người được BH; Q6 `scan-first-claims` đã archive). Hợp �
   - UI: —
   - Done when: dùng lại helper `discardBundle` đã tạo ở 2.2 (`reopenClaim` đã gọi), chạy trong cùng transaction khi: `setStatus` sang `need_info`; `undoOutcome` về `need_info`; trong `need_info`: `updateClaim` đổi trường thật (trừ `wizardStep`, `supplementText`), `attachDocuments`, `detachDocuments`. Chỉ đổi `supplementText` không xóa bundle
 
-- [ ] 2.7 Sửa chứng từ trong `need_info` cũng bỏ tệp đã dựng
+- [x] 2.7 Sửa chứng từ trong `need_info` cũng bỏ tệp đã dựng
   - Scenarios: claim-submission.supplement.stale-after-edit
   - Files: src/data/documents-repo.ts, tests/unit/documents-repo.test.ts
   - Test: npx vitest run tests/unit/documents-repo.test.ts
