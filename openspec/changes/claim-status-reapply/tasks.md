@@ -143,7 +143,7 @@ hồ sơ và người được BH; Q6 `scan-first-claims` đã archive). Hợp �
   - Depends: 4.1
   - UI: ui.md W2, W2a
   - Done when: hiện khi `submissionKind !== 'first'`; hộp lý do/yêu cầu (ẩn khi null); textarea có label, 4 dòng, đứng trước trường đầu tiên, lưu khi blur bằng `updateClaim`; bấm dựng tệp ngay sau khi gõ vẫn thấy văn bản; gợi ý khi > 1000 ký tự
-- [ ] 4.3 Thông báo ở bước dựng tệp
+- [x] 4.3 Thông báo ở bước dựng tệp
   - Scenarios: claim-submission.supplement.nothing-new, claim-tracking.reapply.review-note
   - Files: src/ui/wizard/StepReview.tsx, tests/unit/send-steps.test.tsx
   - Test: npx vitest run tests/unit/send-steps.test.tsx
