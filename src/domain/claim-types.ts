@@ -57,6 +57,8 @@ export interface Claim {
   totalClaimed: number
   approvedAmount: number | null
   rejectionReason: string | null
+  /** Supplementary text or explanation not yet sent; null when nothing is pending. */
+  supplementText: string | null
   submittedAt: number | null
   /** Ids of the form PDF and the attachment PDF (kind 'bundle'). */
   bundleFileIds: string[]

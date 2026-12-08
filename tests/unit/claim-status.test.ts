@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import { CLAIM_STATUSES, type ClaimStatus } from '../../src/domain/claim-types'
-import { canTransition, validateOutcome } from '../../src/domain/claim-status'
+import { canTransition, submissionKind, validateOutcome } from '../../src/domain/claim-status'
 
 const ALLOWED: Array<[ClaimStatus, ClaimStatus]> = [
   ['draft', 'ready'],
@@ -12,6 +12,7 @@ const ALLOWED: Array<[ClaimStatus, ClaimStatus]> = [
   ['submitted', 'rejected'],
   ['need_info', 'submitted'],
   ['need_info', 'rejected'],
+  ['rejected', 'draft'],
   ['approved', 'paid'],
   ['partially_approved', 'paid'],
 ]
@@ -25,8 +26,15 @@ describe('claim-tracking.status: allowed transitions', () => {
     for (const to of CLAIM_STATUSES) expect(canTransition('paid', to)).toBe(false)
   })
 
-  it('claim-tracking.status.invalid-transition: rejected is final', () => {
-    for (const to of CLAIM_STATUSES) expect(canTransition('rejected', to)).toBe(false)
+  it('claim-tracking.reapply.only-rejected: a rejected claim may only move to draft', () => {
+    expect(canTransition('rejected', 'draft')).toBe(true)
+    for (const to of CLAIM_STATUSES.filter((s) => s !== 'draft')) {
+      expect(canTransition('rejected', to), `rejected -> ${to}`).toBe(false)
+    }
+  })
+
+  it('claim-tracking.reapply.only-rejected: partially approved cannot be reopened as draft', () => {
+    expect(canTransition('partially_approved', 'draft')).toBe(false)
   })
 
   it('claim-tracking.status.invalid-transition: a draft cannot skip ready and go straight to submitted', () => {
@@ -57,7 +65,30 @@ describe('claims.wizard.fields: editing a ready claim', () => {
   })
 })
 
+describe('claim-submission: submission kind', () => {
+  it('claim-submission.supplement.subject: a need_info claim is a supplement', () => {
+    expect(submissionKind({ status: 'need_info', submittedAt: 1 })).toBe('supplement')
+  })
+
+  it('claim-tracking.reapply.files-and-originals: a reopened draft with a past submission is a reapply', () => {
+    expect(submissionKind({ status: 'draft', submittedAt: 1 })).toBe('reapply')
+  })
+
+  it('claim-tracking.reapply.files-and-originals: a ready claim with a past submission is a reapply', () => {
+    expect(submissionKind({ status: 'ready', submittedAt: 1 })).toBe('reapply')
+  })
+
+  it('claim-submission.supplement.first-ignores-text: a draft never sent is a first submission', () => {
+    expect(submissionKind({ status: 'draft', submittedAt: null })).toBe('first')
+    expect(submissionKind({ status: 'ready', submittedAt: null })).toBe('first')
+  })
+})
+
 describe('claim-tracking.status: outcome validation', () => {
+  it('claim-tracking.status.need-info-empty: need_info without a note is valid', () => {
+    expect(validateOutcome('need_info', null, 750000, null)).toBeNull()
+  })
+
   it('claim-tracking.status.partial: partially approved with an amount within the total and a reason is valid', () => {
     expect(validateOutcome('partially_approved', 500000, 750000, 'Thuốc bổ không được chi trả')).toBeNull()
   })

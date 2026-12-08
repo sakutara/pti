@@ -1,9 +1,10 @@
 // Status transitions of a claim and the rules for recording an outcome. Used by claims-repo.setStatus.
-import type { ClaimStatus } from './claim-types'
+import type { Claim, ClaimStatus } from './claim-types'
 
 /**
  * Allowed moves. draft -> ready and ready -> submitted are the app's own steps; ready -> draft happens when a ready claim
- * is edited in the wizard; the rest follow the insurer's reply.
+ * is edited in the wizard; the rest follow the insurer's reply. rejected -> draft happens only through reopening
+ * the claim for resubmission.
  */
 export const CLAIM_TRANSITIONS: Readonly<Record<ClaimStatus, readonly ClaimStatus[]>> = {
   draft: ['ready'],
@@ -12,12 +13,24 @@ export const CLAIM_TRANSITIONS: Readonly<Record<ClaimStatus, readonly ClaimStatu
   need_info: ['submitted', 'rejected'],
   approved: ['paid'],
   partially_approved: ['paid'],
-  rejected: [],
+  rejected: ['draft'],
   paid: [],
 }
 
 export function canTransition(from: ClaimStatus, to: ClaimStatus): boolean {
   return CLAIM_TRANSITIONS[from].includes(to)
+}
+
+export type SubmissionKind = 'first' | 'supplement' | 'reapply'
+
+/**
+ * Which kind of submission the next send is: need_info -> supplement; a draft or ready claim that was sent before
+ * (submittedAt set) -> reapply; anything else -> first.
+ */
+export function submissionKind(c: Pick<Claim, 'status' | 'submittedAt'>): SubmissionKind {
+  if (c.status === 'need_info') return 'supplement'
+  if ((c.status === 'draft' || c.status === 'ready') && c.submittedAt !== null) return 'reapply'
+  return 'first'
 }
 
 export type OutcomeErrorCode =
