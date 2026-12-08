@@ -19,6 +19,7 @@ import {
   setStatus,
   listClaimEvents,
   recordOriginals,
+  reopenClaim,
 } from '../../src/data/claims-repo'
 import { updateDocument, confirmAmount } from '../../src/data/documents-repo'
 import { createSyncEngine } from '../../src/sync/sync-engine'
@@ -818,5 +819,146 @@ describe('claim-submission.originals: recording the handed-in originals', () => 
 
     const result = await recordOriginals(db, claim.id, 1, 'x')
     expect(result).toEqual({ ok: false, errors: { status: 'error.notSent' } })
+  })
+})
+
+function bundleFile(id: string, claimId: string): StoredFile {
+  return {
+    id,
+    ownerType: 'claim',
+    ownerId: claimId,
+    kind: 'bundle',
+    mime: 'application/pdf',
+    blob: new NodeBlob(['x'], { type: 'application/pdf' }) as unknown as Blob,
+    bytes: 1,
+    sha256: 'abc',
+    createdAt: 1,
+    updatedAt: 1,
+    deleted: 0,
+  }
+}
+
+/** A claim rejected after it was sent, with two built bundle files and the last submitted files recorded. */
+async function rejectedClaimWithBundle(db: AppDB): Promise<Claim> {
+  const claim = await newDraft(db)
+  await setStatus(db, claim.id, 'ready')
+  await setStatus(db, claim.id, 'submitted', { submittedAt: 1_700_000_000_000, sentVia: 'mailto', lastSubmittedFileIds: ['bundle-1', 'bundle-2'] })
+  await setStatus(db, claim.id, 'rejected', { rejectionReason: 'Thiếu chỉ định xét nghiệm' })
+  await db.files.put(bundleFile('bundle-1', claim.id))
+  await db.files.put(bundleFile('bundle-2', claim.id))
+  await db.claims.put({ ...((await getClaim(db, claim.id)) as Claim), bundleFileIds: ['bundle-1', 'bundle-2'] })
+  await db.outbox.clear()
+  return (await getClaim(db, claim.id)) as Claim
+}
+
+describe('claim-tracking.reapply: reopening a rejected claim for a new submission', () => {
+  it('claim-tracking.reapply.reopen: reopenClaim moves a rejected claim to draft at step 2, keeps the reason and send fields, and adds a draft event', async () => {
+    const db = freshDb()
+    await seedPersons(db)
+    const before = await rejectedClaimWithBundle(db)
+
+    const result = await reopenClaim(db, before.id)
+    expect(result.ok).toBe(true)
+
+    expect(await getClaim(db, before.id)).toMatchObject({
+      status: 'draft',
+      wizardStep: 2,
+      bundleFileIds: [],
+      rejectionReason: 'Thiếu chỉ định xét nghiệm',
+      submittedAt: before.submittedAt,
+      lastSubmittedFileIds: ['bundle-1', 'bundle-2'],
+      originalsSubmittedAt: null,
+    })
+    const events = await listClaimEvents(db, before.id)
+    expect(events.at(-1)).toMatchObject({ status: 'draft', note: 'Mở lại để nộp lại' })
+  })
+
+  it('claim-tracking.reapply.files-and-originals: reopening soft-deletes the previous bundle files and keeps originalsSubmittedAt', async () => {
+    const db = freshDb()
+    await seedPersons(db)
+    const rejected = await rejectedClaimWithBundle(db)
+    await recordOriginals(db, rejected.id, 1_700_000_500_000, 'Đã nộp bản gốc')
+    await db.outbox.clear()
+
+    const result = await reopenClaim(db, rejected.id)
+    expect(result.ok).toBe(true)
+
+    expect(await getClaim(db, rejected.id)).toMatchObject({ bundleFileIds: [], originalsSubmittedAt: 1_700_000_500_000 })
+    expect((await db.files.get('bundle-1'))?.deleted).toBe(1)
+    expect((await db.files.get('bundle-2'))?.deleted).toBe(1)
+    expect((await outboxTypes(db)).filter((type) => type === 'file.delete')).toHaveLength(2)
+  })
+
+  it('claim-tracking.reapply.only-rejected: reopenClaim refuses a partially_approved claim and leaves it unchanged', async () => {
+    const db = freshDb()
+    await seedPersons(db)
+    const claim = await submittedClaimWithTotal(db)
+    await setStatus(db, claim.id, 'partially_approved', { approvedAmount: 100000, rejectionReason: 'Chỉ duyệt một phần' })
+
+    const result = await reopenClaim(db, claim.id)
+    expect(result).toEqual({ ok: false, errors: { status: 'error.statusTransitionInvalid' } })
+    expect(await getClaim(db, claim.id)).toMatchObject({ status: 'partially_approved' })
+  })
+
+  it('claim-tracking.reapply.no-delete: a reopened draft that was sent cannot be deleted', async () => {
+    const db = freshDb()
+    await seedPersons(db)
+    const rejected = await rejectedClaimWithBundle(db)
+    await reopenClaim(db, rejected.id)
+
+    const result = await deleteDraft(db, rejected.id)
+    expect(result).toEqual({ ok: false, errors: { status: 'error.claimSent' } })
+    expect(await getClaim(db, rejected.id)).toMatchObject({ status: 'draft', deleted: 0 })
+  })
+
+  it('claim-tracking.reapply.offline: reopening offline stores the claim, the draft event and the file.delete ops in one transaction', async () => {
+    const db = freshDb()
+    await seedPersons(db)
+    const rejected = await rejectedClaimWithBundle(db)
+
+    setOnline(false)
+    const result = await reopenClaim(db, rejected.id)
+    expect(result.ok).toBe(true)
+
+    expect(await getClaim(db, rejected.id)).toMatchObject({ status: 'draft', bundleFileIds: [] })
+    expect((await outboxTypes(db)).sort()).toEqual(['claim.upsert', 'claimEvent.upsert', 'file.delete', 'file.delete'].sort())
+  })
+
+  it('claim-tracking.reapply.offline: a failing outbox write rolls the reopen back', async () => {
+    const db = freshDb()
+    await seedPersons(db)
+    const rejected = await rejectedClaimWithBundle(db)
+
+    const add = vi.spyOn(db.outbox, 'add').mockRejectedValueOnce(new Error('quota exceeded'))
+    await expect(reopenClaim(db, rejected.id)).rejects.toThrow('quota exceeded')
+    add.mockRestore()
+
+    expect(await getClaim(db, rejected.id)).toMatchObject({ status: 'rejected', bundleFileIds: ['bundle-1', 'bundle-2'] })
+    expect((await db.files.get('bundle-1'))?.deleted).toBe(0)
+  })
+
+  it('claim-tracking.reapply.resync: a reopen made offline is flushed by one sync and the outbox ends empty', async () => {
+    const db = freshDb()
+    await seedPersons(db)
+    const rejected = await rejectedClaimWithBundle(db)
+
+    const pushed: OutboxOp[][] = []
+    const adapter: SyncAdapter = {
+      name: 'test',
+      async push(ops) {
+        pushed.push(ops)
+        return { ok: ops.map((o) => o.id), failed: [] }
+      },
+    }
+    const engine = createSyncEngine(db, adapter)
+
+    setOnline(false)
+    expect((await reopenClaim(db, rejected.id)).ok).toBe(true)
+    expect(await db.outbox.count()).toBe(4)
+
+    setOnline(true)
+    await engine.flush()
+    expect(pushed.flat().map((op) => op.type).sort()).toEqual(['claim.upsert', 'claimEvent.upsert', 'file.delete', 'file.delete'].sort())
+    expect(await db.outbox.count()).toBe(0)
   })
 })
