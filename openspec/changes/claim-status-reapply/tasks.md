@@ -6,7 +6,7 @@ hồ sơ và người được BH; Q6 `scan-first-claims` đã archive). Hợp �
 
 ## 1. Domain và chuỗi giao diện
 
-- [ ] 1.1 Chuyển `rejected → draft`, `submissionKind`, trường `supplementText`
+- [x] 1.1 Chuyển `rejected → draft`, `submissionKind`, trường `supplementText`
   - Scenarios: claim-tracking.status.invalid-transition, claim-tracking.reapply.only-rejected, claim-tracking.status.need-info-empty
   - Files: src/domain/claim-status.ts, src/domain/claim-types.ts, src/data/claims-repo.ts, tests/unit/claim-status.test.ts
   - Test: npx vitest run tests/unit/claim-status.test.ts && npx tsc -b
