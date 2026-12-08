@@ -32,7 +32,8 @@ import { OriginalsStep } from '../ui/OriginalsStep'
 import { OutcomeForm } from '../ui/OutcomeForm'
 import { OutcomeUndo } from '../ui/OutcomeUndo'
 import { Timeline } from '../ui/Timeline'
-import { documentName, useLive } from '../ui/DocumentCard'
+import { documentName, useFilePreview, useLive } from '../ui/DocumentCard'
+import { DocumentViewer } from '../ui/DocumentViewer'
 
 const GROUPS: readonly StatusGroup[] = ['active', 'drafting', 'inProgress', 'rejected', 'done']
 const OUTCOME_SHOWN = ['submitted', 'need_info', 'approved', 'partially_approved', 'rejected', 'paid'] as const
@@ -202,6 +203,24 @@ export function ClaimsPage({ today }: ClaimsPageProps = {}) {
   )
 }
 
+/** A claim document in the detail: a button with its image (empty box while loading) that opens the viewer at it. */
+function DocumentThumb({ doc, onOpen }: { doc: DocumentRecord; onOpen: () => void }) {
+  const thumb = useFilePreview(doc.fileIds[0], 480)
+  return (
+    <button
+      type="button"
+      aria-label={t('documents.viewer.open', { name: documentName(doc) })}
+      onClick={onOpen}
+      class="flex min-h-11 min-w-0 flex-col gap-1 rounded-lg text-left text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+    >
+      <span class="block aspect-[3/4] w-full overflow-hidden rounded-lg bg-surface">
+        {thumb ? <img src={thumb} alt="" class="size-full object-cover" /> : null}
+      </span>
+      <span class="truncate text-fluid-sm">{documentName(doc)}</span>
+    </button>
+  )
+}
+
 interface ClaimDetailProps {
   id: string
   today: string
@@ -215,6 +234,8 @@ function ClaimDetail({ id, today, windows, persons }: ClaimDetailProps) {
   const [error, setError] = useState<string | null>(null)
   const [reopening, setReopening] = useState(false)
   const [reopenError, setReopenError] = useState<string | null>(null)
+  // Id of the document the viewer is open on; the viewer is mounted only while this is set.
+  const [viewing, setViewing] = useState<string | null>(null)
 
   // The read is tagged with its id, so a claim from the previous route never counts as this one.
   const loaded = useLive<{ id: string; claim: Claim | null }>(
@@ -409,16 +430,18 @@ function ClaimDetail({ id, today, windows, persons }: ClaimDetailProps) {
         {!archived && documents && documents.length > 0 && (
           <>
             <p class="text-fluid-sm text-ink-muted">{t('claim.docs.attached', { count: documents.length })}</p>
-            <ul class="flex flex-col gap-1 text-fluid-sm text-ink">
+            <div class="grid grid-cols-3 gap-2 min-[480px]:grid-cols-4">
               {documents.map((doc) => (
-                <li key={doc.id} class="rounded-lg bg-surface-2 px-3 py-2">
-                  {documentName(doc)}
-                </li>
+                <DocumentThumb key={doc.id} doc={doc} onOpen={() => setViewing(doc.id)} />
               ))}
-            </ul>
+            </div>
           </>
         )}
       </section>
+
+      {!archived && viewing !== null && documents && (
+        <DocumentViewer documents={documents} startId={viewing} onClose={() => setViewing(null)} />
+      )}
 
       {showOutcome && <OutcomeForm key={claim.status} claim={claim} />}
 

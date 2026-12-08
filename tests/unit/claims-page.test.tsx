@@ -867,3 +867,120 @@ describe('claim-submission.originals: the detail page', () => {
     expect(screen.queryByText(/Tầng 2, Tòa nhà Thủy Lợi 4/)).toBeNull()
   })
 })
+
+describe('document-library.view: thumbnails in the claim detail', () => {
+  beforeEach(() => {
+    URL.createObjectURL = vi.fn(() => 'blob:thumb')
+    URL.revokeObjectURL = vi.fn()
+    const proto = (globalThis.HTMLDialogElement ?? HTMLElement).prototype as HTMLDialogElement
+    proto.showModal = function (this: HTMLElement) {
+      this.setAttribute('open', '')
+    } as unknown as HTMLDialogElement['showModal']
+    proto.close = function (this: HTMLElement) {
+      this.removeAttribute('open')
+      this.dispatchEvent(new Event('close'))
+    } as HTMLDialogElement['close']
+  })
+
+  async function putDocument(
+    claimId: string,
+    mime: string,
+    over: Partial<DocumentRecord> & Pick<DocumentRecord, 'category'>,
+  ): Promise<DocumentRecord> {
+    const file = {
+      id: newId(),
+      ownerType: 'document' as const,
+      ownerId: claimId,
+      kind: 'document' as const,
+      mime,
+      blob: new Blob(['page'], { type: mime }),
+      bytes: 1000,
+      sha256: 'x',
+      createdAt: now(),
+      updatedAt: now(),
+      deleted: 0 as const,
+    }
+    await db.files.put(file)
+    const doc: DocumentRecord = {
+      id: newId(),
+      personId: holder.id,
+      claimId,
+      fileIds: [file.id],
+      docDate: null,
+      amount: null,
+      amountSource: null,
+      amountConfirmed: false,
+      ocrStatus: 'none',
+      ocrText: null,
+      ocrCandidates: [],
+      lowResolution: false,
+      createdAt: now(),
+      updatedAt: now(),
+      deleted: 0,
+      ...over,
+    }
+    await db.documents.put(doc)
+    return doc
+  }
+
+  it('document-library.view.submitted: the invoice thumbnail opens a dialog with its image, name, amount and "Trang 1 / 1"', async () => {
+    const claim = claimOf({ status: 'submitted', totalClaimed: 750000, submittedAt: at(2026, 11, 2) })
+    await db.claims.put(claim)
+    await putDocument(claim.id, 'image/jpeg', {
+      category: 'invoice',
+      docDate: '2026-11-15',
+      amount: 750000,
+      amountSource: 'manual',
+      amountConfirmed: true,
+    })
+    await putDocument(claim.id, 'application/pdf', { category: 'prescription', docDate: '2026-11-20' })
+    openDetail(claim.id)
+    render(<ClaimsPage today={TODAY} />)
+
+    const thumb = await screen.findByRole('button', { name: /^Xem Hóa đơn/ })
+    expect(within(thumb).getByText('Hóa đơn, 15/11/2026, 750.000 đ')).toBeVisible()
+    thumb.focus()
+    fireEvent.click(thumb)
+
+    const dialog = await screen.findByRole('dialog')
+    expect(await within(dialog).findByText(/Trang 1 \/ 1/)).toBeInTheDocument()
+    expect(await within(dialog).findByRole('img', { name: 'Trang 1' })).toBeInTheDocument()
+    expect(await within(dialog).findByText('750.000 đ')).toBeInTheDocument()
+  })
+
+  it('document-library.view.close: Escape closes the viewer and focus returns to the thumbnail that opened it', async () => {
+    const claim = claimOf({ status: 'submitted', totalClaimed: 750000, submittedAt: at(2026, 11, 2) })
+    await db.claims.put(claim)
+    await putDocument(claim.id, 'image/jpeg', { category: 'invoice', amount: 750000, amountSource: 'manual', amountConfirmed: true })
+    openDetail(claim.id)
+    render(<ClaimsPage today={TODAY} />)
+
+    const thumb = await screen.findByRole('button', { name: /^Xem Hóa đơn/ })
+    thumb.focus()
+    fireEvent.click(thumb)
+    const dialog = await screen.findByRole('dialog')
+    fireEvent(dialog, new Event('cancel', { cancelable: true }))
+
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    expect(document.activeElement).toBe(thumb)
+  })
+
+  it('claim-tracking.archive.detail: an archived claim shows no thumbnail buttons, only its summary list', async () => {
+    const claim = claimOf({
+      status: 'paid',
+      totalClaimed: 300000,
+      approvedAmount: 300000,
+      submittedAt: at(2026, 11, 2),
+      archivedAt: now(),
+      archivedDocuments: [{ category: 'invoice', docDate: '2026-11-15', amount: 300000 }],
+    })
+    await db.claims.put(claim)
+    await putDocument(claim.id, 'image/jpeg', { category: 'invoice', docDate: '2026-11-15', amount: 300000 })
+    openDetail(claim.id)
+    render(<ClaimsPage today={TODAY} />)
+
+    const article = await screen.findByRole('article')
+    expect(within(article).getByText('Hóa đơn · 15/11/2026 · 300.000 đ')).toBeInTheDocument()
+    expect(within(article).queryAllByRole('button', { name: /^Xem / })).toHaveLength(0)
+  })
+})
