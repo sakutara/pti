@@ -105,7 +105,7 @@ Quy ước chung cho mọi task:
   - UI: —
   - Done when: mỗi nhánh có test riêng; `live-claims` chạy từng trạng thái draft, ready, need_info, submitted, đã lưu trữ; ngưỡng là **hơn** 24 giờ; tham chiếu chỉ tính từ hồ sơ/người `deleted 0`; `planCleanup` không ghi gì, đếm đúng số và bytes
 
-- [ ] 5.2 `cleanupDocuments`: đồng ý, xóa, bytes cũ, nhật ký
+- [x] 5.2 `cleanupDocuments`: đồng ý, xóa, bytes cũ, nhật ký
   - Scenarios: document-library.cleanup.no-consent, document-library.cleanup.restore-no-consent, document-library.cleanup.owned-files-only, document-library.cleanup.card-files, document-library.cleanup.old-deleted-bytes, document-library.cleanup.rerun, document-library.cleanup.recheck, document-library.cleanup.offline, document-library.cleanup.resync, document-library.cleanup.notice-consent
   - Files: src/data/document-cleanup.ts, src/data/backup.ts, tests/unit/document-cleanup.test.ts
   - Test: npx vitest run tests/unit/document-cleanup.test.ts tests/unit/backup.test.ts
