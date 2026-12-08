@@ -104,7 +104,7 @@ hồ sơ và người được BH; Q6 `scan-first-claims` đã archive). Hợp �
   - Depends: 1.4
   - UI: ui.md W1
   - Done when: chọn "Cần bổ sung" có ô ghi chú không bắt buộc, lưu vào `rejectionReason` và note; chi tiết hiện hộp "PTI yêu cầu bổ sung" (`need_info`) hoặc "Lý do từ chối" (`rejected`), ẩn khi null
-- [ ] 3.2 `OutcomeUndo`: "Sửa kết quả" có xác nhận
+- [x] 3.2 `OutcomeUndo`: "Sửa kết quả" có xác nhận
   - Scenarios: claim-tracking.correct.rejected-to-approved, claim-tracking.correct.not-submission, claim-tracking.correct.confirm
   - Files: src/ui/OutcomeUndo.tsx, src/pages/ClaimsPage.tsx, tests/unit/claims-page.test.tsx
   - Test: npx vitest run tests/unit/claims-page.test.tsx
