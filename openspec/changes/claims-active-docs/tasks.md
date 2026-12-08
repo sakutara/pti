@@ -25,7 +25,7 @@ Quy ước chung cho mọi task:
   - UI: —
   - Done when: `isCompleted` đúng chỉ với `paid`, `rejected`; `createDraft` ghi `archivedAt: null`, `archivedDocuments: []`; mọi chỗ đọc coi trường thiếu là `null`/`[]`
 
-- [ ] 1.3 Nhóm trạng thái, đếm Trang chủ, số duyệt mặc định, khóa hồ sơ đã lưu trữ
+- [x] 1.3 Nhóm trạng thái, đếm Trang chủ, số duyệt mặc định, khóa hồ sơ đã lưu trữ
   - Scenarios: claims.list.filter, claims.list.default-active, claims.list.done, claims.list.rejected, claim-tracking.status.approved-repo-default, claim-tracking.status.invalid-transition, claim-tracking.status.offline, claim-tracking.status.resync, claim-tracking.archive.read-only, app-shell.home.summary, app-shell.home.overdue
   - Files: src/data/claims-repo.ts, src/data/claims-summary.ts, tests/unit/claims-repo.test.ts, tests/unit/home.test.tsx
   - Test: npx vitest run tests/unit/claims-repo.test.ts tests/unit/home.test.tsx
