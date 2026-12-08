@@ -15,8 +15,8 @@ const ENTITY: Record<string, string> = {
   claims: 'claim',
   claimEvents: 'claimEvent',
 }
-/** Settings that describe this device only (the OCR model install) and never leave it. */
-const DEVICE_ONLY_SETTINGS = new Set(['ocrModelVersion'])
+/** Settings that describe this device only (the OCR model install, the cleanup consent and log) and never leave it. */
+const DEVICE_ONLY_SETTINGS = new Set(['ocrModelVersion', 'cleanup.consent', 'cleanup.last'])
 
 const MESSAGES = {
   foreign: 'This file is not a backup of this app.',
