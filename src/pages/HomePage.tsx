@@ -7,6 +7,7 @@ import { db } from '../db/db'
 import type { Person } from '../domain/types'
 import { t } from '../i18n'
 import { todayIso } from '../lib/dates'
+import { CleanupNotice } from '../ui/CleanupNotice'
 import { Icon } from '../ui/Icon'
 
 const SHORTCUT =
@@ -65,6 +66,8 @@ export function HomePage({ today }: HomePageProps = {}) {
           </p>
         )}
       </div>
+
+      <CleanupNotice />
 
       <div class="flex flex-col gap-3">
         <a href="#/wallet" class={SHORTCUT}>
