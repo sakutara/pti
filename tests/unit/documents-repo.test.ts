@@ -4,17 +4,12 @@ import { Blob as NodeBlob } from 'node:buffer'
 import { AppDB } from '../../src/db/db'
 import type { DocumentRecord } from '../../src/domain/document-types'
 import type { Claim } from '../../src/domain/claim-types'
-import type { StoredFile } from '../../src/domain/types'
 import { storeClaimBundle, type Downscale } from '../../src/data/files-repo'
 import {
   addFiles,
-  addPages,
-  mergeDocuments,
   updateDocument,
   confirmAmount,
   applyOcrResult,
-  softDelete,
-  listDocuments,
   markOcrFailed,
   requestOcr,
   listPendingOcr,
@@ -109,7 +104,7 @@ describe('document-library.add.capture: addFiles', () => {
     expect(second.claimId).toBeNull()
     expect(await db.documents.count()).toBe(2)
 
-    const listed = await listDocuments(db)
+    const listed = (await db.documents.toArray()).sort((a, b) => b.createdAt - a.createdAt)
     expect(listed[0].id).toBe(second.id)
     expect(listed[1].id).toBe(first.id)
 
@@ -227,12 +222,13 @@ describe('document-library.add.capture: addFiles', () => {
     expect(result.added).toEqual([])
     expect(result.duplicates).toEqual(['again.jpg'])
     expect(await db.documents.count()).toBe(1)
-    expect((await listDocuments(db))[0].id).toBe(first.id)
+    expect((await db.documents.toArray()).map((d) => d.id)).toEqual([first.id])
   })
 
   it('document-library.add.duplicate: an image whose document was deleted is stored again', async () => {
     const first = await addOne(db, 'receipt.jpg', 'same-bytes')
-    unwrap(await softDelete(db, first.id))
+    await db.documents.update(first.id, { deleted: 1 })
+    await db.files.update(first.fileIds[0], { deleted: 1 })
 
     const result = unwrap(
       await addFiles(db, [picked('again.jpg', 'same-bytes')], { personId: PERSON, category: 'other' }, deps()),
@@ -273,58 +269,6 @@ describe('document-library.add.capture: addFiles', () => {
     expect(doc.ocrStatus).toBe('pending')
     expect(doc.amount).toBeNull()
     expect(doc.amountConfirmed).toBe(false)
-  })
-})
-
-describe('document-library.add.capture: addPages', () => {
-  it('document-library.add.capture: adds a page at the end of the document', async () => {
-    const db = freshDb()
-    await db.open()
-    const doc = await addOne(db, 'page1.jpg', 'page-one')
-
-    const result = unwrap(await addPages(db, doc.id, [picked('page2.jpg', 'page-two')], deps()))
-
-    expect(result.document.fileIds).toHaveLength(2)
-    expect(result.document.fileIds[0]).toBe(doc.fileIds[0])
-    expect(result.duplicates).toEqual([])
-    const stored = await db.documents.get(doc.id)
-    expect(stored!.fileIds).toEqual(result.document.fileIds)
-    const types = await outboxTypes(db)
-    expect(types).toContain('document.upsert')
-  })
-
-  it('document-library.add.duplicate: a page already in the library is skipped', async () => {
-    const db = freshDb()
-    await db.open()
-    const doc = await addOne(db, 'page1.jpg', 'page-one')
-    await addOne(db, 'other.jpg', 'page-two')
-
-    const result = unwrap(await addPages(db, doc.id, [picked('copy.jpg', 'page-two')], deps()))
-
-    expect(result.duplicates).toEqual(['copy.jpg'])
-    expect(result.document.fileIds).toHaveLength(1)
-  })
-
-  it('document-library.add.protected-pdf: a PDF cannot be added as a page', async () => {
-    const db = freshDb()
-    await db.open()
-    const doc = await addOne(db, 'page1.jpg', 'page-one')
-
-    const result = unwrap(
-      await addPages(db, doc.id, [picked('hoadon.pdf', '%PDF', 'application/pdf')], deps()),
-    )
-
-    expect(result.failed).toEqual([{ name: 'hoadon.pdf', code: 'pdf.not-a-page' }])
-    expect(result.document.fileIds).toHaveLength(1)
-  })
-
-  it('document-library.add.capture: an unknown document returns an error code', async () => {
-    const db = freshDb()
-    await db.open()
-
-    const result = await addPages(db, 'missing', [picked('p.jpg', 'p')], deps())
-
-    expect(result).toEqual({ ok: false, errors: { id: 'error.documentNotFound' } })
   })
 })
 
@@ -482,137 +426,6 @@ describe('document-ocr.review: confirm, candidates and manual amounts', () => {
   it('document-ocr.review.confirm: confirming with no amount is refused', async () => {
     const doc = await addOne(db, 'invoice.jpg', 'invoice-photo', 'invoice')
     expect(await confirmAmount(db, doc.id)).toEqual({ ok: false, errors: { amount: 'error.amountMissing' } })
-  })
-})
-
-describe('document-library.edit.merge: mergeDocuments', () => {
-  let db: AppDB
-  beforeEach(async () => {
-    db = freshDb()
-    await db.open()
-  })
-
-  it('document-library.edit.merge: two documents become one with both pages in selection order', async () => {
-    const a = await addOne(db, 'a1.jpg', 'a-page-1', 'prescription')
-    unwrap(await addPages(db, a.id, [picked('a2.jpg', 'a-page-2')], deps()))
-    const b = await addOne(db, 'b1.jpg', 'b-page-1', 'invoice')
-    const aPages = (await db.documents.get(a.id))!.fileIds
-
-    const result = unwrap(await mergeDocuments(db, [b.id, a.id]))
-
-    expect(result.document.id).toBe(b.id)
-    expect(result.document.category).toBe('invoice')
-    expect(result.document.fileIds).toEqual([b.fileIds[0], ...aPages])
-    expect((await db.documents.get(a.id))!.deleted).toBe(1)
-    expect((await db.documents.get(b.id))!.fileIds).toHaveLength(3)
-
-    const moved = await db.files.get(aPages[0])
-    expect(moved!.ownerId).toBe(b.id)
-    const types = await outboxTypes(db)
-    expect(types).toContain('document.delete')
-  })
-
-  it('document-library.edit.merge: a document in a claim cannot be merged', async () => {
-    const a = await addOne(db, 'a.jpg', 'a')
-    const b = await addOne(db, 'b.jpg', 'b')
-    await db.documents.update(a.id, { claimId: 'claim-1' })
-
-    const result = await mergeDocuments(db, [a.id, b.id])
-
-    expect(result).toEqual({ ok: false, errors: { ids: 'error.documentInClaim' } })
-    expect((await db.documents.get(b.id))!.deleted).toBe(0)
-  })
-
-  it('document-library.edit.merge: fewer than two documents cannot be merged', async () => {
-    const a = await addOne(db, 'a.jpg', 'a')
-    expect(await mergeDocuments(db, [a.id])).toEqual({ ok: false, errors: { ids: 'error.mergeNeedsTwo' } })
-  })
-})
-
-describe('document-library.edit.filter: listDocuments', () => {
-  it('document-library.edit.filter: "not in a claim" lists only documents with no claim', async () => {
-    const db = freshDb()
-    await db.open()
-    const free = await addOne(db, 'free.jpg', 'free')
-    const claimed = await addOne(db, 'claimed.jpg', 'claimed')
-    await db.documents.update(claimed.id, { claimId: 'claim-1' })
-
-    const listed = await listDocuments(db, { notInClaim: true })
-
-    expect(listed.map((d) => d.id)).toEqual([free.id])
-  })
-
-  it('document-library.edit.filter: category and person filters narrow the list', async () => {
-    const db = freshDb()
-    await db.open()
-    const invoice = await addOne(db, 'i.jpg', 'i', 'invoice')
-    await addOne(db, 'p.jpg', 'p', 'prescription')
-    await addFiles(db, [picked('other.jpg', 'o')], { personId: 'person-2', category: 'invoice' }, deps())
-
-    expect((await listDocuments(db, { category: 'invoice' })).length).toBe(2)
-    const byPerson = await listDocuments(db, { personId: PERSON, category: 'invoice' })
-    expect(byPerson.map((d) => d.id)).toEqual([invoice.id])
-  })
-
-  it('document-library.edit.filter: deleted documents are never listed', async () => {
-    const db = freshDb()
-    await db.open()
-    const doc = await addOne(db, 'x.jpg', 'x')
-    await softDelete(db, doc.id)
-    expect(await listDocuments(db)).toEqual([])
-  })
-})
-
-describe('document-library.delete.free: softDelete', () => {
-  it('document-library.delete.free: a free document and its files are soft-deleted with outbox ops', async () => {
-    const db = freshDb()
-    await db.open()
-    const doc = await addOne(db, 'p1.jpg', 'p1')
-    unwrap(await addPages(db, doc.id, [picked('p2.jpg', 'p2')], deps()))
-    const fileIds = (await db.documents.get(doc.id))!.fileIds
-
-    unwrap(await softDelete(db, doc.id))
-
-    expect((await db.documents.get(doc.id))!.deleted).toBe(1)
-    for (const id of fileIds) expect((await db.files.get(id))!.deleted).toBe(1)
-    const types = await outboxTypes(db)
-    expect(types.filter((t) => t === 'document.delete')).toHaveLength(1)
-    expect(types.filter((t) => t === 'file.delete')).toHaveLength(2)
-  })
-
-  it('document-library.delete.in-claim: a document in a claim is not deleted and names the refusal', async () => {
-    const db = freshDb()
-    await db.open()
-    const doc = await addOne(db, 'c.jpg', 'c')
-    await db.documents.update(doc.id, { claimId: 'claim-1' })
-    const outboxBefore = await db.outbox.count()
-
-    const result = await softDelete(db, doc.id)
-
-    expect(result).toEqual({ ok: false, errors: { claimId: 'error.documentInClaim' } })
-    expect((await db.documents.get(doc.id))!.deleted).toBe(0)
-    expect(await db.outbox.count()).toBe(outboxBefore)
-  })
-
-  it('document-library.purge.tombstone: softDelete keeps each file record as a tombstone with no bytes', async () => {
-    const db = freshDb()
-    await db.open()
-    const doc = await addOne(db, 'p1.jpg', 'p1')
-    unwrap(await addPages(db, doc.id, [picked('p2.jpg', 'p2')], deps()))
-    const fileIds = (await db.documents.get(doc.id))!.fileIds
-    const before = await Promise.all(fileIds.map((id) => db.files.get(id)))
-
-    unwrap(await softDelete(db, doc.id))
-
-    for (const [i, id] of fileIds.entries()) {
-      const record = await db.files.get(id)
-      expect(record).toBeDefined()
-      expect(record!.deleted).toBe(1)
-      expect(record!.bytes).toBe(0)
-      expect((record!.blob as Blob).size).toBe(0)
-      expect(record!.sha256).toBe(before[i]!.sha256)
-      expect(record!.mime).toBe(before[i]!.mime)
-    }
   })
 })
 
@@ -806,23 +619,6 @@ describe('document-library.add.low-resolution: stored flag', () => {
       ),
     )
     expect(result.added.map((d) => d.lowResolution)).toEqual([false, false])
-  })
-
-  it('document-library.add.low-resolution: a small page added later marks the whole document', async () => {
-    const doc = await addOne(db, 'first.jpg', 'first')
-    expect(doc.lowResolution).toBe(false)
-    const result = unwrap(
-      await addPages(db, doc.id, [picked('small.jpg', 'small')], deps({ downscale: echoDownscale({ width: 800, height: 600 }) })),
-    )
-    expect(result.lowResolution).toEqual(['small.jpg'])
-    expect(result.document.lowResolution).toBe(true)
-  })
-
-  it('document-library.edit.merge: a merged document is low resolution when any merged part is', async () => {
-    const a = await addOne(db, 'a.jpg', 'a')
-    const low = unwrap(await addFiles(db, [picked('b.jpg', 'b')], { personId: PERSON, category: 'other' }, deps({ downscale: echoDownscale({ width: 500, height: 400 }) })))
-    const merged = unwrap(await mergeDocuments(db, [a.id, low.added[0].id]))
-    expect(merged.document.lowResolution).toBe(true)
   })
 })
 
@@ -1048,60 +844,6 @@ describe('claim-submission.supplement: a changed claimed document makes the buil
     unwrap(await updateDocument(db, 'inv-1', { amount: 450000 }))
     expect(await db.claims.get('claim-1')).toMatchObject({ bundleFileIds: [], totalClaimed: 450000 })
     expect(await claimUpserts(db)).toHaveLength(1)
-    expect(await outboxTypes(db)).not.toContain('file.delete')
-  })
-
-  it('claim-submission.supplement.stale-after-edit: adding a new page to an invoice of a need_info claim clears its built files in one claim.upsert', async () => {
-    const db = freshDb()
-    await claimWithBuiltBundle(db, 'need_info')
-
-    const result = unwrap(await addPages(db, 'inv-1', [picked('p2.jpg', 'page-new')], deps()))
-    expect(result.document.fileIds).toHaveLength(1)
-    expect(await db.claims.get('claim-1')).toMatchObject({ bundleFileIds: [], totalClaimed: 300000 })
-    expect((await db.files.get('bundle-1'))?.deleted).toBe(1)
-    expect((await db.files.get('bundle-2'))?.deleted).toBe(1)
-    expect(await claimUpserts(db)).toHaveLength(1)
-    expect((await outboxTypes(db)).filter((type) => type === 'file.delete')).toHaveLength(2)
-  })
-
-  it('claim-submission.supplement.stale-after-edit: a duplicate page added to an invoice of a need_info claim keeps the files', async () => {
-    const db = freshDb()
-    await claimWithBuiltBundle(db, 'need_info')
-    const hash = await sha256(new Blob(['page-dup'], { type: 'image/jpeg' }))
-    const existing: StoredFile = {
-      id: 'page-existing',
-      ownerType: 'document',
-      ownerId: 'inv-1',
-      kind: 'page',
-      mime: 'image/jpeg',
-      blob: new Blob(['page-dup'], { type: 'image/jpeg' }),
-      bytes: 8,
-      sha256: hash,
-      createdAt: 1,
-      updatedAt: 1,
-      deleted: 0,
-    }
-    await db.files.put(existing)
-
-    const result = unwrap(await addPages(db, 'inv-1', [picked('dup.jpg', 'page-dup')], deps()))
-    expect(result.duplicates).toEqual(['dup.jpg'])
-    expect(await db.claims.get('claim-1')).toMatchObject({ bundleFileIds: ['bundle-1', 'bundle-2'] })
-    expect((await db.files.get('bundle-1'))?.deleted).toBe(0)
-    expect(await outboxTypes(db)).not.toContain('claim.upsert')
-    expect(await outboxTypes(db)).not.toContain('file.delete')
-  })
-
-  it('claim-submission.supplement.stale-after-edit: a failed page added to an invoice of a need_info claim keeps the files', async () => {
-    const db = freshDb()
-    await claimWithBuiltBundle(db, 'need_info')
-
-    const result = unwrap(
-      await addPages(db, 'inv-1', [picked('bad.jpg', 'page-bad')], deps({ downscale: echoDownscale({ failOn: 'page-bad' }) })),
-    )
-    expect(result.failed).toHaveLength(1)
-    expect(await db.claims.get('claim-1')).toMatchObject({ bundleFileIds: ['bundle-1', 'bundle-2'] })
-    expect((await db.files.get('bundle-1'))?.deleted).toBe(0)
-    expect(await outboxTypes(db)).not.toContain('claim.upsert')
     expect(await outboxTypes(db)).not.toContain('file.delete')
   })
 })

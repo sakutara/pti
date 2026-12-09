@@ -6,7 +6,6 @@ import type { OcrEngine } from '../../src/lib/ocr-engine'
 import type { PdfReading } from '../../src/lib/pdf-read'
 import {
   addFiles,
-  addPages,
   requestOcr,
   updateDocument,
   type DocumentDeps,
@@ -195,7 +194,21 @@ describe('document-ocr.queue.resync: pending invoices are read one after another
 
   it('document-ocr.queue.resync: a multi-page invoice is read page by page and its lines are joined in page order', async () => {
     const doc = await addInvoice(db, 'p1.jpg', 'page-1')
-    await addPages(db, doc.id, [picked('p2.jpg', 'page-2')], { downscale: echo })
+    // Second page of the same document, written as a file record of its own.
+    await db.files.add({
+      id: 'page-2-file',
+      ownerType: 'document',
+      ownerId: doc.id,
+      kind: 'document',
+      mime: 'image/jpeg',
+      blob: new Blob(['page-2'], { type: 'image/jpeg' }),
+      bytes: 6,
+      sha256: 'page-2',
+      createdAt: 1,
+      updatedAt: 1,
+      deleted: 0,
+    })
+    await db.documents.update(doc.id, { fileIds: [...doc.fileIds, 'page-2-file'] })
     const { engine, calls } = fakeEngine({
       'page-1': ['Thuoc A 10.000', 'Ghi chu'],
       'page-2': ['Tổng tiền thanh toán 450.000'],

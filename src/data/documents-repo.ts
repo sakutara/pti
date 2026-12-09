@@ -9,7 +9,7 @@ import { todayIso } from '../lib/dates'
 import { extractTotal } from '../domain/receipt-amount'
 import { extractDate } from '../domain/receipt-date'
 import { classifyDocument } from '../domain/doc-classify'
-import { discardBundle, purgeFiles, type Downscale } from './files-repo'
+import { discardBundle, type Downscale } from './files-repo'
 import { claimTotal, recomputeClaimTotal } from './claim-totals'
 import type { Claim } from '../domain/claim-types'
 
@@ -47,16 +47,6 @@ export interface AddFilesResult {
   lowResolution: string[]
 }
 
-export type AddPagesResult =
-  | {
-      ok: true
-      document: DocumentRecord
-      duplicates: string[]
-      failed: FileFailure[]
-      lowResolution: string[]
-    }
-  | { ok: false; errors: Record<string, string> }
-
 export type DocResult = { ok: true; document: DocumentRecord } | { ok: false; errors: Record<string, string> }
 
 export interface DocumentPatch {
@@ -75,12 +65,6 @@ export interface OcrResult {
   date: string | null
   /** Category after reading (an 'other' page may be classified). Omitted: the category is kept. */
   category?: DocCategory
-}
-
-export interface DocumentFilter {
-  category?: DocCategory
-  personId?: string
-  notInClaim?: boolean
 }
 
 const defaultDownscale: Downscale = (file) => downscaleImage(file, PAGE_MAX_EDGE, PAGE_QUALITY)
@@ -304,66 +288,6 @@ export async function storeClaimFiles(
   return outcome.refused ? { ok: false, errors: outcome.refused } : outcome.result
 }
 
-/** Append picked images as pages of an existing document. PDFs cannot be pages. */
-export async function addPages(
-  db: AppDB,
-  docId: string,
-  files: ReadonlyArray<PickedFile>,
-  deps: DocumentDeps = {},
-): Promise<AddPagesResult> {
-  const first = await db.documents.get(docId)
-  if (!first || first.deleted === 1) return { ok: false, errors: { id: 'error.documentNotFound' } }
-
-  const result = { duplicates: [] as string[], failed: [] as FileFailure[], lowResolution: [] as string[] }
-
-  for (const [index, file] of files.entries()) {
-    const name = nameOf(file, index)
-    if (file.type === 'application/pdf') {
-      result.failed.push({ name, code: 'pdf.not-a-page' })
-      continue
-    }
-    const prepared = await prepare(file, deps)
-    if (!prepared.ok) {
-      result.failed.push({ name, code: prepared.code })
-      continue
-    }
-    const hash = await sha256(prepared.blob)
-
-    const stored = await db.transaction('rw', db.files, db.documents, db.outbox, db.claims, async () => {
-      const doc = await db.documents.get(docId)
-      if (!doc || doc.deleted === 1) return false
-      if (await hasLiveCopy(db, hash)) return null
-      const t = now()
-      const fileRecord = buildFile(docId, prepared.blob, prepared.mime, hash, t)
-      await db.files.add(fileRecord)
-      await enqueue(db, { type: 'file.upsert', entity: 'file', entityId: fileRecord.id, payload: toMeta(fileRecord) })
-
-      const next: DocumentRecord = {
-        ...doc,
-        fileIds: [...doc.fileIds, fileRecord.id],
-        lowResolution: doc.lowResolution || prepared.lowResolution,
-        updatedAt: t,
-      }
-      await db.documents.put(next)
-      await enqueue(db, { type: 'document.upsert', entity: 'document', entityId: docId, payload: next })
-      await afterClaimedDocumentChanged(db, next, true, t)
-      return true
-    })
-
-    if (stored === null) {
-      result.duplicates.push(name)
-    } else if (stored === false) {
-      return { ok: false, errors: { id: 'error.documentNotFound' } }
-    } else if (prepared.lowResolution) {
-      result.lowResolution.push(name)
-    }
-  }
-
-  const document = await db.documents.get(docId)
-  if (!document) return { ok: false, errors: { id: 'error.documentNotFound' } }
-  return { ok: true, document, ...result }
-}
-
 const notFound = { id: 'error.documentNotFound' }
 
 /** Loads a live document inside the transaction, or undefined. */
@@ -499,82 +423,6 @@ export async function applyOcrResult(db: AppDB, id: string, result: OcrResult): 
     await afterClaimedDocumentChanged(db, next, documentChanged(doc, next), t)
     return { ok: true, document: next }
   })
-}
-
-/**
- * Merges documents into the first one, in the given order: their files move to it and the others
- * are soft-deleted. Documents in a claim cannot be merged.
- */
-export async function mergeDocuments(db: AppDB, ids: ReadonlyArray<string>): Promise<DocResult> {
-  const unique = [...new Set(ids)]
-  if (unique.length < 2) return { ok: false, errors: { ids: 'error.mergeNeedsTwo' } }
-
-  return db.transaction('rw', db.files, db.documents, db.outbox, async () => {
-    const docs: DocumentRecord[] = []
-    for (const id of unique) {
-      const doc = await liveDoc(db, id)
-      if (!doc) return { ok: false, errors: { ids: 'error.documentNotFound' } }
-      if (doc.claimId !== null) return { ok: false, errors: { ids: 'error.documentInClaim' } }
-      docs.push(doc)
-    }
-
-    const t = now()
-    const [head, ...rest] = docs
-    for (const other of rest) {
-      for (const fileId of other.fileIds) {
-        const file = await db.files.get(fileId)
-        if (!file || file.deleted === 1) continue
-        const moved: StoredFile = { ...file, ownerId: head.id, updatedAt: t }
-        await db.files.put(moved)
-        await enqueue(db, { type: 'file.upsert', entity: 'file', entityId: fileId, payload: toMeta(moved) })
-      }
-      const tombstone: DocumentRecord = { ...other, fileIds: [], deleted: 1, updatedAt: t }
-      await db.documents.put(tombstone)
-      await enqueue(db, { type: 'document.delete', entity: 'document', entityId: other.id, payload: { id: other.id } })
-    }
-
-    const merged: DocumentRecord = {
-      ...head,
-      fileIds: docs.flatMap((d) => d.fileIds),
-      lowResolution: docs.some((d) => d.lowResolution),
-      updatedAt: t,
-    }
-    await db.documents.put(merged)
-    await enqueue(db, { type: 'document.upsert', entity: 'document', entityId: merged.id, payload: merged })
-    return { ok: true, document: merged }
-  })
-}
-
-/**
- * Soft-deletes a document and its files. A document that belongs to a claim is refused; it must
- * be removed from the claim first.
- */
-export async function softDelete(
-  db: AppDB,
-  id: string,
-): Promise<{ ok: true } | { ok: false; errors: Record<string, string> }> {
-  return db.transaction('rw', db.files, db.documents, db.outbox, async () => {
-    const doc = await db.documents.get(id)
-    if (!doc) return { ok: false, errors: notFound }
-    if (doc.deleted === 1) return { ok: true }
-    if (doc.claimId !== null) return { ok: false, errors: { claimId: 'error.documentInClaim' } }
-
-    const t = now()
-    await purgeFiles(db, doc.fileIds, t)
-    await db.documents.put({ ...doc, deleted: 1, updatedAt: t })
-    await enqueue(db, { type: 'document.delete', entity: 'document', entityId: id, payload: { id } })
-    return { ok: true }
-  })
-}
-
-/** Live documents, newest first, optionally filtered. */
-export async function listDocuments(db: AppDB, filter: DocumentFilter = {}): Promise<DocumentRecord[]> {
-  const rows = await db.documents.filter((d) => d.deleted === 0).toArray()
-  return rows
-    .filter((d) => filter.category === undefined || d.category === filter.category)
-    .filter((d) => filter.personId === undefined || d.personId === filter.personId)
-    .filter((d) => !filter.notInClaim || d.claimId === null)
-    .sort((a, b) => b.createdAt - a.createdAt)
 }
 
 async function writeDoc(db: AppDB, next: DocumentRecord): Promise<void> {
