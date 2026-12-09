@@ -327,7 +327,7 @@ Quy ước chung cho mọi task:
   - UI: W2
   - Done when: đọc IndexedDB xác nhận bytes 0 sau thao tác; hủy không đổi gì
 
-- [ ] 12.4 E2E tự dọn
+- [x] 12.4 E2E tự dọn
   - Scenarios: document-library.cleanup.no-claim, document-library.cleanup.live-claims, document-library.cleanup.notice-first, document-library.cleanup.notice-consent, document-library.cleanup.notice-backup, document-library.cleanup.layout.narrow, document-library.cleanup.layout.wide
   - Files: tests/e2e/cleanup.spec.ts
   - Test: npx playwright test tests/e2e/cleanup.spec.ts --trace off
