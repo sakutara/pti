@@ -1,9 +1,10 @@
 import { describe, it, expect, afterEach, afterAll, beforeEach, vi } from 'vitest'
 import Dexie from 'dexie'
 import { Blob as NodeBlob } from 'node:buffer'
+import * as claimsRepo from '../../src/data/claims-repo'
 import { AppDB } from '../../src/db/db'
 import type { Person } from '../../src/domain/types'
-import type { DocumentRecord } from '../../src/domain/document-types'
+import type { DocCategory, DocumentRecord } from '../../src/domain/document-types'
 import type { StoredFile } from '../../src/domain/types'
 import type { Claim } from '../../src/domain/claim-types'
 import {
@@ -11,10 +12,7 @@ import {
   getClaim,
   updateClaim,
   listClaims,
-  attachDocuments,
-  detachDocuments,
   listClaimDocuments,
-  pickableDocuments,
   deleteDraft,
   setStatus,
   listClaimEvents,
@@ -24,7 +22,7 @@ import {
   addClaimFiles,
   removeClaimDocuments,
 } from '../../src/data/claims-repo'
-import { updateDocument, confirmAmount, type DocumentDeps, type PickedFile } from '../../src/data/documents-repo'
+import { updateDocument, confirmAmount, applyOcrResult, type DocumentDeps, type PickedFile } from '../../src/data/documents-repo'
 import { createSyncEngine } from '../../src/sync/sync-engine'
 import type { SyncAdapter } from '../../src/sync/adapters'
 import type { OutboxOp } from '../../src/sync/outbox'
@@ -708,10 +706,9 @@ describe('claims.invoices: totals and the invoice list', () => {
     const db = freshDb()
     await seedPersons(db)
     const claim = await newDraft(db)
-    await db.documents.bulkPut([invoice('inv-1', { amount: 300000 }), invoice('inv-2', { amount: 450000 })])
+    await attachInvoice(db, claim.id, 'inv-1', 300000)
+    await attachInvoice(db, claim.id, 'inv-2', 450000)
 
-    const result = await attachDocuments(db, claim.id, ['inv-1', 'inv-2'])
-    expect(result.ok).toBe(true)
     expect((await getClaim(db, claim.id))?.totalClaimed).toBe(750000)
   })
 
@@ -719,11 +716,11 @@ describe('claims.invoices: totals and the invoice list', () => {
     const db = freshDb()
     await seedPersons(db)
     const claim = await newDraft(db)
-    await db.documents.bulkPut([invoice('inv-1', { amount: 300000 }), invoice('inv-2', { amount: 450000 })])
-    await attachDocuments(db, claim.id, ['inv-1', 'inv-2'])
+    await attachInvoice(db, claim.id, 'inv-1', 300000)
+    const inv2 = await attachInvoice(db, claim.id, 'inv-2', 450000)
     await db.outbox.clear()
 
-    const edited = await updateDocument(db, 'inv-2', { amount: 500000 })
+    const edited = await updateDocument(db, inv2.id, { amount: 500000 })
     expect(edited.ok).toBe(true)
 
     expect((await getClaim(db, claim.id))?.totalClaimed).toBe(800000)
@@ -734,134 +731,126 @@ describe('claims.invoices: totals and the invoice list', () => {
     const db = freshDb()
     await seedPersons(db)
     const claim = await newDraft(db)
-    await db.documents.bulkPut([
-      invoice('inv-1', { amount: 300000 }),
-      invoice('inv-ocr', { amount: 200000, amountSource: 'ocr', amountConfirmed: false }),
-    ])
-
-    await attachDocuments(db, claim.id, ['inv-1', 'inv-ocr'])
+    await attachInvoice(db, claim.id, 'inv-1', 300000)
+    const ocr = await addPhotos(db, claim.id, ['inv-ocr'], 'invoice')
+    await applyOcrResult(db, ocr[0].id, {
+      text: 'Tổng tiền thanh toán: 200.000',
+      date: null,
+      candidates: [{ amount: 200000, label: 'tong tien thanh toan', confidence: 'high' }],
+    })
     expect((await getClaim(db, claim.id))?.totalClaimed).toBe(300000)
 
-    const confirmed = await confirmAmount(db, 'inv-ocr')
+    const confirmed = await confirmAmount(db, ocr[0].id)
     expect(confirmed.ok).toBe(true)
     expect((await getClaim(db, claim.id))?.totalClaimed).toBe(500000)
   })
 
-  it('claims.invoices.remove: removing the 450000 invoice drops the total to 300000 and returns it to the library', async () => {
-    const db = freshDb()
-    await seedPersons(db)
-    const claim = await newDraft(db)
-    await db.documents.bulkPut([invoice('inv-1', { amount: 300000 }), invoice('inv-2', { amount: 450000 })])
-    await attachDocuments(db, claim.id, ['inv-1', 'inv-2'])
-
-    const result = await detachDocuments(db, claim.id, ['inv-2'])
-    expect(result.ok).toBe(true)
-
-    expect((await getClaim(db, claim.id))?.totalClaimed).toBe(300000)
-    expect((await db.documents.get('inv-2'))?.claimId).toBeNull()
-  })
-
-  it('claims.invoices.pick: a document that belongs to another claim is not offered and cannot be attached', async () => {
+  it('claims.invoices.pick: a document of another claim is never this claim\'s: removing it here is refused and it stays with its claim', async () => {
     const db = freshDb()
     await seedPersons(db)
     const first = await newDraft(db)
     const second = await newDraft(db)
-    await db.documents.bulkPut([
-      invoice('free', { amount: 100000 }),
-      invoice('taken', { amount: 200000, claimId: first.id }),
-    ])
+    const taken = await attachInvoice(db, first.id, 'taken', 200000)
 
-    const offered = (await pickableDocuments(db, second.id)).map((d) => d.id)
-    expect(offered).toContain('free')
-    expect(offered).not.toContain('taken')
+    const result = await removeClaimDocuments(db, second.id, [taken.id])
+    expect(result).toEqual({ ok: false, errors: { documentId: 'error.documentNotInClaim' } })
+    expect((await db.documents.get(taken.id))?.claimId).toBe(first.id)
+  })
 
-    const result = await attachDocuments(db, second.id, ['taken'])
-    expect(result.ok).toBe(false)
-    expect((await db.documents.get('taken'))?.claimId).toBe(first.id)
+  it('claims.invoices.pick: claims-repo no longer exports pickableDocuments, attachDocuments or detachDocuments', () => {
+    expect(claimsRepo).not.toHaveProperty('pickableDocuments')
+    expect(claimsRepo).not.toHaveProperty('attachDocuments')
+    expect(claimsRepo).not.toHaveProperty('detachDocuments')
   })
 })
 
 describe('claims.docs: checklist documents', () => {
-  it('claims.docs.attach: two prescription photos attached make two prescription documents of the claim', async () => {
+  it('claims.docs.attach: two prescription photos added make two prescription documents of the claim', async () => {
     const db = freshDb()
     await seedPersons(db)
     const claim = await newDraft(db)
-    const rx = (id: string) => invoice(id, { category: 'prescription', amount: null, amountConfirmed: false, amountSource: null })
-    await db.documents.bulkPut([rx('rx-1'), rx('rx-2')])
 
-    const result = await attachDocuments(db, claim.id, ['rx-1', 'rx-2'])
-    expect(result.ok).toBe(true)
+    const added = await addPhotos(db, claim.id, ['rx-1', 'rx-2'], 'prescription')
+    expect(added).toHaveLength(2)
 
     const attached = await listClaimDocuments(db, claim.id)
-    expect(attached.map((d) => d.id).sort()).toEqual(['rx-1', 'rx-2'])
+    expect(attached.map((d) => d.id).sort()).toEqual(added.map((d) => d.id).sort())
     expect(attached.every((d) => d.category === 'prescription')).toBe(true)
   })
 
-  it('claims.docs.reuse: a prescription already in the library is attached without storing its image again', async () => {
+  it('claims.docs.reuse: a photo already in another claim is added to this claim as a new document with its own file', async () => {
     const db = freshDb()
     await seedPersons(db)
+    const other = await newDraft(db)
     const claim = await newDraft(db)
-    await db.files.put(fileRecord('file-rx', 'rx-old'))
-    await db.documents.put(invoice('rx-old', { category: 'prescription', fileIds: ['file-rx'], amount: null, amountConfirmed: false, amountSource: null }))
+    const [original] = await addPhotos(db, other.id, ['rx-same'], 'prescription')
     const filesBefore = await db.files.count()
 
-    const result = await attachDocuments(db, claim.id, ['rx-old'])
-    expect(result.ok).toBe(true)
-
-    const doc = await db.documents.get('rx-old')
-    expect(doc).toMatchObject({ claimId: claim.id, fileIds: ['file-rx'] })
-    expect(await db.files.count()).toBe(filesBefore)
-  })
-
-  it('claims.docs.detach: removing a document returns it to the library with its fields and files', async () => {
-    const db = freshDb()
-    await seedPersons(db)
-    const claim = await newDraft(db)
-    await db.files.put(fileRecord('file-rx', 'rx-1'))
-    await db.documents.put(invoice('rx-1', { category: 'prescription', fileIds: ['file-rx'], amount: null, amountConfirmed: false, amountSource: null, docDate: '2026-11-19' }))
-    await attachDocuments(db, claim.id, ['rx-1'])
-    const attachedDoc = await db.documents.get('rx-1')
-
-    const result = await detachDocuments(db, claim.id, ['rx-1'])
-    expect(result.ok).toBe(true)
-
-    const after = await db.documents.get('rx-1')
-    expect(after).toEqual({ ...attachedDoc, claimId: null, updatedAt: after?.updatedAt })
-    expect(after?.fileIds).toEqual(['file-rx'])
-    expect(await db.files.get('file-rx')).toMatchObject({ deleted: 0 })
+    const [added] = await addPhotos(db, claim.id, ['rx-same'], 'prescription')
+    expect(added).toMatchObject({ claimId: claim.id, category: 'prescription' })
+    expect(added.id).not.toBe(original.id)
+    expect(added.fileIds).not.toEqual(original.fileIds)
+    expect(await db.files.count()).toBe(filesBefore + 1)
+    expect(await db.documents.get(original.id)).toMatchObject({ claimId: other.id, deleted: 0 })
   })
 })
 
-/** A document with one file, attached to the claim (the file's bytes are the text 'x'). */
-async function attachWithFile(db: AppDB, claimId: string, docId: string, fileId: string, overrides: Partial<DocumentRecord> = {}) {
-  await db.files.put(fileRecord(fileId, docId))
-  await db.documents.put(invoice(docId, { fileIds: [fileId], ...overrides }))
-  const attached = await attachDocuments(db, claimId, [docId])
-  if (!attached.ok) throw new Error(JSON.stringify(attached.errors))
+/** Fake downscale: the photo is stored as picked. */
+const PHOTO_DEPS: DocumentDeps = { downscale: async (file) => ({ blob: file, width: 2000, height: 1500 }) }
+
+/** Adds photos (each one's bytes are its text, so photos of one claim never count as duplicates) through addClaimFiles. */
+async function addPhotos(db: AppDB, claimId: string, texts: string[], category: DocCategory): Promise<DocumentRecord[]> {
+  const result = await addClaimFiles(db, claimId, texts.map((text) => photo(`${text}.jpg`, text)), { category }, PHOTO_DEPS)
+  if (!result.ok) throw new Error(JSON.stringify(result))
+  return result.added
 }
 
-const RX: Partial<DocumentRecord> = { category: 'prescription', amount: null, amountConfirmed: false, amountSource: null }
+/** One photo of the claim (prescription by default); its file's bytes are the text. */
+async function attachPhoto(db: AppDB, claimId: string, text: string, category: DocCategory = 'prescription'): Promise<DocumentRecord> {
+  const [doc] = await addPhotos(db, claimId, [text], category)
+  return doc
+}
+
+/** An invoice of the claim with a confirmed amount: the photo, then its manual amount. */
+async function attachInvoice(db: AppDB, claimId: string, text: string, amount: number): Promise<DocumentRecord> {
+  const doc = await attachPhoto(db, claimId, text, 'invoice')
+  const priced = await updateDocument(db, doc.id, { amount })
+  if (!priced.ok) throw new Error(JSON.stringify(priced.errors))
+  return priced.document
+}
+
+/** A file that was not removed: live, its bytes still stored. */
+async function expectKeptBytes(db: AppDB, fileId: string) {
+  const file = await db.files.get(fileId)
+  expect(file?.deleted).toBe(0)
+  expect(file?.bytes).toBeGreaterThan(0)
+}
+
+/** The live document of the claim with this amount (the fixtures hold 300000 and 450000 once each). */
+async function docWithAmount(db: AppDB, claimId: string, amount: number): Promise<DocumentRecord> {
+  const doc = (await listClaimDocuments(db, claimId)).find((d) => d.amount === amount)
+  if (!doc) throw new Error(`no document of ${amount} in the claim`)
+  return doc
+}
 
 describe('document-library.remove: removing documents from a claim', () => {
   it('document-library.remove.confirm: removing one of 3 pages leaves 2 pages, purges that page and its file and keeps the other files', async () => {
     const db = freshDb()
     await seedPersons(db)
     const claim = await newDraft(db)
-    await attachWithFile(db, claim.id, 'page-1', 'file-1', RX)
-    await attachWithFile(db, claim.id, 'page-2', 'file-2', RX)
-    await attachWithFile(db, claim.id, 'page-3', 'file-3', RX)
+    const [page1, page2, page3] = await addPhotos(db, claim.id, ['page-1', 'page-2', 'page-3'], 'prescription')
     await db.outbox.clear()
 
-    const result = await removeClaimDocuments(db, claim.id, ['page-2'])
+    const result = await removeClaimDocuments(db, claim.id, [page2.id])
     expect(result.ok).toBe(true)
 
-    expect((await listClaimDocuments(db, claim.id)).map((d) => d.id).sort()).toEqual(['page-1', 'page-3'])
-    expect(await db.documents.get('page-2')).toMatchObject({ claimId: claim.id, deleted: 1 })
-    expect(await db.files.get('file-2')).toMatchObject({ deleted: 1, bytes: 0 })
-    expect(await (await db.files.get('file-2'))?.blob.size).toBe(0)
-    expect(await db.files.get('file-1')).toMatchObject({ deleted: 0, bytes: 1 })
-    expect(await db.files.get('file-3')).toMatchObject({ deleted: 0, bytes: 1 })
-    expect(await (await db.files.get('file-1'))?.blob.text()).toBe('x')
+    expect((await listClaimDocuments(db, claim.id)).map((d) => d.id).sort()).toEqual([page1.id, page3.id].sort())
+    expect(await db.documents.get(page2.id)).toMatchObject({ claimId: claim.id, deleted: 1 })
+    expect(await db.files.get(page2.fileIds[0])).toMatchObject({ deleted: 1, bytes: 0 })
+    expect(await (await db.files.get(page2.fileIds[0]))?.blob.size).toBe(0)
+    await expectKeptBytes(db, page1.fileIds[0])
+    await expectKeptBytes(db, page3.fileIds[0])
+    expect(await (await db.files.get(page1.fileIds[0]))?.blob.text()).toBe('page-1')
     expect((await outboxTypes(db)).sort()).toEqual(['document.delete', 'file.delete'])
   })
 
@@ -869,31 +858,33 @@ describe('document-library.remove: removing documents from a claim', () => {
     const db = freshDb()
     await seedPersons(db)
     const claim = await needInfoWithBuiltBundle(db)
+    const invA = await docWithAmount(db, claim.id, 300000)
+    const invB = await docWithAmount(db, claim.id, 450000)
 
-    const result = await removeClaimDocuments(db, claim.id, ['inv-a'])
+    const result = await removeClaimDocuments(db, claim.id, [invA.id])
     expect(result.ok).toBe(true)
 
     expect(await getClaim(db, claim.id)).toMatchObject({ bundleFileIds: [], totalClaimed: 450000 })
-    expect((await db.documents.get('inv-a'))?.deleted).toBe(1)
-    expect((await db.documents.get('inv-b'))?.deleted).toBe(0)
+    expect((await db.documents.get(invA.id))?.deleted).toBe(1)
+    expect((await db.documents.get(invB.id))?.deleted).toBe(0)
     expect((await db.files.get('bundle-1'))?.deleted).toBe(1)
     expect((await db.files.get('bundle-2'))?.deleted).toBe(1)
-    expect((await outboxTypes(db)).sort()).toEqual(['claim.upsert', 'document.delete', 'file.delete', 'file.delete'].sort())
+    expect((await outboxTypes(db)).sort()).toEqual(['claim.upsert', 'document.delete', 'file.delete', 'file.delete', 'file.delete'].sort())
   })
 
   it('document-library.remove.offline: removing a document offline stores the deletes and their outbox ops in one transaction', async () => {
     const db = freshDb()
     await seedPersons(db)
     const claim = await newDraft(db)
-    await attachWithFile(db, claim.id, 'page-1', 'file-1', RX)
+    const page = await attachPhoto(db, claim.id, 'page-1')
     await db.outbox.clear()
 
     setOnline(false)
-    const result = await removeClaimDocuments(db, claim.id, ['page-1'])
+    const result = await removeClaimDocuments(db, claim.id, [page.id])
     expect(result.ok).toBe(true)
 
-    expect(await db.documents.get('page-1')).toMatchObject({ deleted: 1 })
-    expect(await db.files.get('file-1')).toMatchObject({ deleted: 1, bytes: 0 })
+    expect(await db.documents.get(page.id)).toMatchObject({ deleted: 1 })
+    expect(await db.files.get(page.fileIds[0])).toMatchObject({ deleted: 1, bytes: 0 })
     expect((await db.outbox.toArray()).map((op) => op.type).sort()).toEqual(['document.delete', 'file.delete'])
   })
 
@@ -901,15 +892,15 @@ describe('document-library.remove: removing documents from a claim', () => {
     const db = freshDb()
     await seedPersons(db)
     const claim = await newDraft(db)
-    await attachWithFile(db, claim.id, 'page-1', 'file-1', RX)
+    const page = await attachPhoto(db, claim.id, 'page-1')
     await db.outbox.clear()
 
     const add = vi.spyOn(db.outbox, 'add').mockRejectedValueOnce(new Error('quota exceeded'))
-    await expect(removeClaimDocuments(db, claim.id, ['page-1'])).rejects.toThrow('quota exceeded')
+    await expect(removeClaimDocuments(db, claim.id, [page.id])).rejects.toThrow('quota exceeded')
     add.mockRestore()
 
-    expect(await db.documents.get('page-1')).toMatchObject({ deleted: 0, claimId: claim.id })
-    expect(await db.files.get('file-1')).toMatchObject({ deleted: 0, bytes: 1 })
+    expect(await db.documents.get(page.id)).toMatchObject({ deleted: 0, claimId: claim.id })
+    await expectKeptBytes(db, page.fileIds[0])
     expect(await db.outbox.count()).toBe(0)
   })
 
@@ -917,8 +908,8 @@ describe('document-library.remove: removing documents from a claim', () => {
     const db = freshDb()
     await seedPersons(db)
     const claim = await newDraft(db)
-    await attachWithFile(db, claim.id, 'page-1', 'file-1', RX)
-    await attachWithFile(db, claim.id, 'page-2', 'file-2', RX)
+    const page1 = await attachPhoto(db, claim.id, 'page-1')
+    const page2 = await attachPhoto(db, claim.id, 'page-2')
     await db.outbox.clear()
 
     const pushed: OutboxOp[][] = []
@@ -930,7 +921,7 @@ describe('document-library.remove: removing documents from a claim', () => {
       },
     }
     setOnline(false)
-    const result = await removeClaimDocuments(db, claim.id, ['page-1', 'page-2'])
+    const result = await removeClaimDocuments(db, claim.id, [page1.id, page2.id])
     expect(result.ok).toBe(true)
     expect(await db.outbox.count()).toBe(4)
 
@@ -944,15 +935,14 @@ describe('document-library.remove: removing documents from a claim', () => {
     const db = freshDb()
     await seedPersons(db)
     const claim = await submittedClaimWithTotal(db)
-    await db.files.put(fileRecord('file-a', 'inv-a'))
-    await db.documents.update('inv-a', { fileIds: ['file-a'] })
+    const invA = await docWithAmount(db, claim.id, 300000)
     await db.outbox.clear()
 
-    const result = await removeClaimDocuments(db, claim.id, ['inv-a'])
+    const result = await removeClaimDocuments(db, claim.id, [invA.id])
     expect(result).toEqual({ ok: false, errors: { status: 'error.claimLocked' } })
 
-    expect(await db.documents.get('inv-a')).toMatchObject({ deleted: 0, claimId: claim.id })
-    expect(await db.files.get('file-a')).toMatchObject({ deleted: 0, bytes: 1 })
+    expect(await db.documents.get(invA.id)).toMatchObject({ deleted: 0, claimId: claim.id })
+    await expectKeptBytes(db, invA.fileIds[0])
     expect(await db.outbox.count()).toBe(0)
   })
 
@@ -961,17 +951,17 @@ describe('document-library.remove: removing documents from a claim', () => {
     await seedPersons(db)
     const mine = await newDraft(db)
     const other = await newDraft(db)
-    await attachWithFile(db, mine.id, 'own', 'file-own', RX)
-    await attachWithFile(db, other.id, 'theirs', 'file-theirs', RX)
+    const own = await attachPhoto(db, mine.id, 'own')
+    const theirs = await attachPhoto(db, other.id, 'theirs')
     await db.outbox.clear()
 
-    const result = await removeClaimDocuments(db, mine.id, ['own', 'theirs'])
+    const result = await removeClaimDocuments(db, mine.id, [own.id, theirs.id])
     expect(result).toEqual({ ok: false, errors: { documentId: 'error.documentNotInClaim' } })
 
-    expect(await db.documents.get('own')).toMatchObject({ deleted: 0, claimId: mine.id })
-    expect(await db.documents.get('theirs')).toMatchObject({ deleted: 0, claimId: other.id })
-    expect(await db.files.get('file-theirs')).toMatchObject({ deleted: 0, bytes: 1 })
-    expect(await db.files.get('file-own')).toMatchObject({ deleted: 0, bytes: 1 })
+    expect(await db.documents.get(own.id)).toMatchObject({ deleted: 0, claimId: mine.id })
+    expect(await db.documents.get(theirs.id)).toMatchObject({ deleted: 0, claimId: other.id })
+    await expectKeptBytes(db, theirs.fileIds[0])
+    await expectKeptBytes(db, own.fileIds[0])
     expect(await db.outbox.count()).toBe(0)
   })
 
@@ -979,13 +969,13 @@ describe('document-library.remove: removing documents from a claim', () => {
     const db = freshDb()
     await seedPersons(db)
     const mine = await newDraft(db)
-    await attachWithFile(db, mine.id, 'own', 'file-own', RX)
+    const own = await attachPhoto(db, mine.id, 'own')
     await db.outbox.clear()
 
-    const result = await removeClaimDocuments(db, mine.id, ['own', 'missing'])
+    const result = await removeClaimDocuments(db, mine.id, [own.id, 'missing'])
     expect(result).toEqual({ ok: false, errors: { documentId: 'error.documentNotInClaim' } })
-    expect(await db.documents.get('own')).toMatchObject({ deleted: 0 })
-    expect(await db.files.get('file-own')).toMatchObject({ deleted: 0, bytes: 1 })
+    expect(await db.documents.get(own.id)).toMatchObject({ deleted: 0 })
+    await expectKeptBytes(db, own.fileIds[0])
     expect(await db.outbox.count()).toBe(0)
   })
 
@@ -993,31 +983,31 @@ describe('document-library.remove: removing documents from a claim', () => {
     const db = freshDb()
     await seedPersons(db)
     const claim = await newDraft(db)
-    await attachWithFile(db, claim.id, 'inv-1', 'file-1', { amount: 300000 })
-    await attachWithFile(db, claim.id, 'inv-2', 'file-2', { amount: 450000 })
+    const inv1 = await attachInvoice(db, claim.id, 'inv-1', 300000)
+    const inv2 = await attachInvoice(db, claim.id, 'inv-2', 450000)
 
-    const result = await removeClaimDocuments(db, claim.id, ['inv-2'])
+    const result = await removeClaimDocuments(db, claim.id, [inv2.id])
     expect(result.ok).toBe(true)
 
     expect((await getClaim(db, claim.id))?.totalClaimed).toBe(300000)
-    expect(await db.documents.get('inv-2')).toMatchObject({ deleted: 1, claimId: claim.id })
-    expect(await db.files.get('file-2')).toMatchObject({ deleted: 1, bytes: 0 })
-    expect(await db.documents.get('inv-1')).toMatchObject({ deleted: 0, claimId: claim.id })
-    expect(await db.files.get('file-1')).toMatchObject({ deleted: 0, bytes: 1 })
+    expect(await db.documents.get(inv2.id)).toMatchObject({ deleted: 1, claimId: claim.id })
+    expect(await db.files.get(inv2.fileIds[0])).toMatchObject({ deleted: 1, bytes: 0 })
+    expect(await db.documents.get(inv1.id)).toMatchObject({ deleted: 0, claimId: claim.id })
+    await expectKeptBytes(db, inv1.fileIds[0])
   })
 
   it('claims.docs.detach: removing a checklist document soft-deletes it with its file and leaves no document with claimId null', async () => {
     const db = freshDb()
     await seedPersons(db)
     const claim = await newDraft(db)
-    await attachWithFile(db, claim.id, 'rx-1', 'file-rx', RX)
+    const rx = await attachPhoto(db, claim.id, 'rx-1')
     const nullBefore = (await db.documents.filter((d) => d.claimId === null).toArray()).length
 
-    const result = await removeClaimDocuments(db, claim.id, ['rx-1'])
+    const result = await removeClaimDocuments(db, claim.id, [rx.id])
     expect(result.ok).toBe(true)
 
-    expect(await db.documents.get('rx-1')).toMatchObject({ deleted: 1, claimId: claim.id })
-    expect(await db.files.get('file-rx')).toMatchObject({ deleted: 1, bytes: 0 })
+    expect(await db.documents.get(rx.id)).toMatchObject({ deleted: 1, claimId: claim.id })
+    expect(await db.files.get(rx.fileIds[0])).toMatchObject({ deleted: 1, bytes: 0 })
     expect(await listClaimDocuments(db, claim.id)).toEqual([])
     expect((await db.documents.filter((d) => d.claimId === null).toArray()).length).toBe(nullBefore)
   })
@@ -1028,7 +1018,7 @@ describe('claims.list: listing, status and deleting drafts', () => {
     const db = freshDb()
     await seedPersons(db)
     const claim = await newDraft(db)
-    await attachWithFile(db, claim.id, 'inv-1', 'file-1', { amount: 300000 })
+    const inv = await attachInvoice(db, claim.id, 'inv-1', 300000)
     await db.outbox.clear()
 
     const result = await deleteDraft(db, claim.id)
@@ -1036,8 +1026,8 @@ describe('claims.list: listing, status and deleting drafts', () => {
 
     expect((await db.claims.get(claim.id))?.deleted).toBe(1)
     expect(await getClaim(db, claim.id)).toBeUndefined()
-    expect(await db.documents.get('inv-1')).toMatchObject({ deleted: 1, claimId: claim.id })
-    expect(await db.files.get('file-1')).toMatchObject({ deleted: 1, bytes: 0 })
+    expect(await db.documents.get(inv.id)).toMatchObject({ deleted: 1, claimId: claim.id })
+    expect(await db.files.get(inv.fileIds[0])).toMatchObject({ deleted: 1, bytes: 0 })
     expect((await outboxTypes(db)).sort()).toEqual(['claim.delete', 'document.delete', 'file.delete'])
   })
 
@@ -1046,25 +1036,25 @@ describe('claims.list: listing, status and deleting drafts', () => {
     await seedPersons(db)
     const doomed = await newDraft(db)
     const kept = await newDraft(db)
-    await attachWithFile(db, doomed.id, 'inv-1', 'file-1', { amount: 300000 })
-    await attachWithFile(db, kept.id, 'inv-2', 'file-2', { amount: 450000 })
+    await attachInvoice(db, doomed.id, 'inv-1', 300000)
+    const keptInv = await attachInvoice(db, kept.id, 'inv-2', 450000)
     await db.outbox.clear()
 
     expect((await deleteDraft(db, doomed.id)).ok).toBe(true)
 
     expect(await getClaim(db, kept.id)).toMatchObject({ status: 'draft', deleted: 0, totalClaimed: 450000 })
-    expect(await db.documents.get('inv-2')).toMatchObject({ deleted: 0, claimId: kept.id })
-    expect(await db.files.get('file-2')).toMatchObject({ deleted: 0, bytes: 1 })
+    expect(await db.documents.get(keptInv.id)).toMatchObject({ deleted: 0, claimId: kept.id })
+    await expectKeptBytes(db, keptInv.fileIds[0])
     const touched = (await db.outbox.toArray()).map((op) => op.entityId)
-    expect(touched).toEqual(expect.not.arrayContaining([kept.id, 'inv-2', 'file-2']))
+    expect(touched).toEqual(expect.not.arrayContaining([kept.id, keptInv.id, keptInv.fileIds[0]]))
   })
 
   it('claims.list.delete-draft-resync: a draft with 2 documents deleted offline is flushed and the outbox is empty', async () => {
     const db = freshDb()
     await seedPersons(db)
     const claim = await newDraft(db)
-    await attachWithFile(db, claim.id, 'inv-1', 'file-1', { amount: 300000 })
-    await attachWithFile(db, claim.id, 'inv-2', 'file-2', { amount: 450000 })
+    await attachInvoice(db, claim.id, 'inv-1', 300000)
+    await attachInvoice(db, claim.id, 'inv-2', 450000)
     await db.outbox.clear()
 
     const pushed: OutboxOp[][] = []
@@ -1104,7 +1094,7 @@ describe('claims.list: listing, status and deleting drafts', () => {
       const db = freshDb()
       await seedPersons(db)
       const claim = await newDraft(db)
-      await attachWithFile(db, claim.id, 'inv-1', 'file-1', { amount: 300000 })
+      await attachInvoice(db, claim.id, 'inv-1', 300000)
       await db.claims.put({ ...((await getClaim(db, claim.id)) as Claim), status, submittedAt: null })
       await db.outbox.clear()
 
@@ -1127,7 +1117,7 @@ describe('claims.list: listing, status and deleting drafts', () => {
     await seedPersons(db)
     const claim = await newDraft(db)
     const kept = await newDraft(db)
-    await attachWithFile(db, claim.id, 'inv-1', 'file-1', { amount: 300000 })
+    const inv = await attachInvoice(db, claim.id, 'inv-1', 300000)
     await db.files.put(bundleFile('built-1', claim.id))
     await db.files.put(bundleFile('built-other', kept.id))
     await db.files.put({ ...bundleFile('card-1', HOLDER), ownerType: 'person', ownerId: HOLDER, kind: 'card-front' })
@@ -1139,12 +1129,12 @@ describe('claims.list: listing, status and deleting drafts', () => {
 
     expect(await db.files.get('built-1')).toMatchObject({ deleted: 1, bytes: 0 })
     expect((await db.files.get('built-1'))?.blob.size).toBe(0)
-    expect(await db.files.get('file-1')).toMatchObject({ deleted: 1, bytes: 0 })
-    expect(await db.files.get('built-other')).toMatchObject({ deleted: 0, bytes: 1 })
-    expect(await db.files.get('card-1')).toMatchObject({ deleted: 0, bytes: 1 })
+    expect(await db.files.get(inv.fileIds[0])).toMatchObject({ deleted: 1, bytes: 0 })
+    await expectKeptBytes(db, 'built-other')
+    await expectKeptBytes(db, 'card-1')
     expect(await getClaim(db, kept.id)).toMatchObject({ bundleFileIds: ['built-other'], deleted: 0 })
     const fileOps = (await db.outbox.toArray()).filter((op) => op.type === 'file.delete').map((op) => op.entityId)
-    expect(fileOps.sort()).toEqual(['built-1', 'file-1'])
+    expect(fileOps.sort()).toEqual(['built-1', inv.fileIds[0]].sort())
   })
 
   it('claims.list.filter: the in-progress group lists submitted, need_info and approved claims, not paid ones, newest treatment date first', async () => {
@@ -1159,10 +1149,8 @@ describe('claims.list: listing, status and deleting drafts', () => {
     await updateClaim(db, needInfo.id, { treatmentDate: '2026-11-10' })
     await updateClaim(db, approved.id, { treatmentDate: '2026-11-07' })
     await updateClaim(db, paid.id, { treatmentDate: '2026-11-05' })
-    await db.documents.put(invoice('inv-appr', { amount: 300000 }))
-    await db.documents.put(invoice('inv-paid', { amount: 300000 }))
-    await attachDocuments(db, approved.id, ['inv-appr'])
-    await attachDocuments(db, paid.id, ['inv-paid'])
+    await attachInvoice(db, approved.id, 'inv-appr', 300000)
+    await attachInvoice(db, paid.id, 'inv-paid', 300000)
     const sending = [submitted.id, needInfo.id, approved.id, paid.id]
     for (const id of sending) await setStatus(db, id, 'ready')
     for (const id of sending) await setStatus(db, id, 'submitted', { submittedAt: 1, sentVia: 'mailto' })
@@ -1270,9 +1258,8 @@ describe('claims.list: listing, status and deleting drafts', () => {
 /** A submitted claim whose live invoices total 750000 (300000 + 450000). */
 async function submittedClaimWithTotal(db: AppDB): Promise<Claim> {
   const claim = await newDraft(db)
-  await db.documents.put(invoice('inv-a', { amount: 300000 }))
-  await db.documents.put(invoice('inv-b', { amount: 450000 }))
-  await attachDocuments(db, claim.id, ['inv-a', 'inv-b'])
+  await attachInvoice(db, claim.id, 'inv-a', 300000)
+  await attachInvoice(db, claim.id, 'inv-b', 450000)
   await setStatus(db, claim.id, 'ready')
   await setStatus(db, claim.id, 'submitted', { submittedAt: 1, sentVia: 'mailto' })
   return (await getClaim(db, claim.id)) as Claim
@@ -1281,8 +1268,7 @@ async function submittedClaimWithTotal(db: AppDB): Promise<Claim> {
 /** A submitted claim whose single live invoice is `amount` (key names the document). */
 async function sentWithAmount(db: AppDB, key: string, amount: number): Promise<Claim> {
   const claim = await newDraft(db)
-  await db.documents.put(invoice(`inv-${key}`, { amount }))
-  await attachDocuments(db, claim.id, [`inv-${key}`])
+  await attachInvoice(db, claim.id, `inv-${key}`, amount)
   await setStatus(db, claim.id, 'ready')
   await setStatus(db, claim.id, 'submitted', { submittedAt: 1, sentVia: 'mailto' })
   return (await getClaim(db, claim.id)) as Claim
@@ -1491,27 +1477,28 @@ describe('claims.wizard.locked: a sent claim refuses edits, need_info takes only
     expect(await getClaim(db, claim.id)).toMatchObject({ status: 'need_info', wizardStep: 4, diagnosis: 'Viêm họng', type: 'outpatient' })
   })
 
-  it('claims.docs.locked: attachDocuments refuses a submitted claim and attaches nothing', async () => {
+  it('claims.docs.locked: adding a photo to a submitted claim is refused and stores nothing', async () => {
     const db = freshDb()
     await seedPersons(db)
     const claim = await submittedClaimWithTotal(db)
-    await db.documents.put(invoice('inv-late', { amount: 100000 }))
+    const docsBefore = await db.documents.count()
     const before = await outboxTypes(db)
 
-    const result = await attachDocuments(db, claim.id, ['inv-late'])
+    const result = await addClaimFiles(db, claim.id, [photo('inv-late.jpg', 'inv-late')], { category: 'invoice' }, PHOTO_DEPS)
     expect(result).toEqual({ ok: false, errors: { status: 'error.claimLocked' } })
-    expect((await db.documents.get('inv-late'))?.claimId).toBeNull()
+    expect(await db.documents.count()).toBe(docsBefore)
     expect(await outboxTypes(db)).toEqual(before)
   })
 
-  it('claims.docs.locked: detachDocuments refuses a submitted claim and keeps the document attached', async () => {
+  it('claims.docs.locked: removing a document of a submitted claim is refused and it stays attached', async () => {
     const db = freshDb()
     await seedPersons(db)
     const claim = await submittedClaimWithTotal(db)
+    const invA = await docWithAmount(db, claim.id, 300000)
 
-    const result = await detachDocuments(db, claim.id, ['inv-a'])
+    const result = await removeClaimDocuments(db, claim.id, [invA.id])
     expect(result).toEqual({ ok: false, errors: { status: 'error.claimLocked' } })
-    expect((await db.documents.get('inv-a'))?.claimId).toBe(claim.id)
+    expect((await db.documents.get(invA.id))?.claimId).toBe(claim.id)
   })
 
   it('claims.docs.locked: need_info accepts an added photo for the supplement', async () => {
@@ -1519,11 +1506,9 @@ describe('claims.wizard.locked: a sent claim refuses edits, need_info takes only
     await seedPersons(db)
     const claim = await submittedClaimWithTotal(db)
     await setStatus(db, claim.id, 'need_info')
-    await db.documents.put(invoice('photo-new', { category: 'prescription', amount: null, amountConfirmed: false }))
 
-    const result = await attachDocuments(db, claim.id, ['photo-new'])
-    expect(result.ok).toBe(true)
-    expect((await db.documents.get('photo-new'))?.claimId).toBe(claim.id)
+    const [added] = await addPhotos(db, claim.id, ['photo-new'], 'prescription')
+    expect((await db.documents.get(added.id))?.claimId).toBe(claim.id)
   })
 })
 
@@ -1762,9 +1747,7 @@ describe('claim-submission.supplement: built files are never stale', () => {
     const db = freshDb()
     await seedPersons(db)
     const claim = await needInfoWithBuiltBundle(db)
-    await db.documents.put(invoice('photo-new', { category: 'prescription', amount: null, amountConfirmed: false }))
-
-    const result = await attachDocuments(db, claim.id, ['photo-new'])
+    const result = await addClaimFiles(db, claim.id, [photo('photo-new.jpg', 'photo-new')], { category: 'prescription' }, PHOTO_DEPS)
     expect(result.ok).toBe(true)
     expect(await getClaim(db, claim.id)).toMatchObject({ bundleFileIds: [] })
     expect((await db.files.get('bundle-1'))?.deleted).toBe(1)
@@ -1777,7 +1760,8 @@ describe('claim-submission.supplement: built files are never stale', () => {
     await seedPersons(db)
     const claim = await needInfoWithBuiltBundle(db)
 
-    const result = await detachDocuments(db, claim.id, ['inv-a'])
+    const invA = await docWithAmount(db, claim.id, 300000)
+    const result = await removeClaimDocuments(db, claim.id, [invA.id])
     expect(result.ok).toBe(true)
     expect(await getClaim(db, claim.id)).toMatchObject({ bundleFileIds: [] })
     expect((await db.files.get('bundle-2'))?.deleted).toBe(1)
