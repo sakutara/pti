@@ -6,6 +6,7 @@ import { AppDB } from '../../src/db/db'
 import type { DocumentRecord } from '../../src/domain/document-types'
 import type { StoredFile } from '../../src/domain/types'
 import { exportBackup, importBackup } from '../../src/data/backup'
+import { purgeFiles } from '../../src/data/files-repo'
 
 // Same Blob swap as backup.test.ts: fake-indexeddb keeps Node Blobs intact, jsdom Blobs lose bytes.
 vi.stubGlobal('Blob', NodeBlob)
@@ -139,5 +140,61 @@ describe('backup.import.merge: documents', () => {
     await importBackup(target, backup)
 
     expect(await target.settings.get('ocrModelVersion')).toBeUndefined()
+  })
+})
+
+describe('document-library.purge: backup tombstones', () => {
+  it('document-library.purge.backup-roundtrip: a tombstone file is exported as an empty entry and restored as a tombstone on an empty device', async () => {
+    const source = freshDb()
+    const target = freshDb()
+    const gone = documentFile('doc-t', new Uint8Array([1, 2, 3, 4, 5]))
+    const kept = documentFile('doc-k', new Uint8Array([6, 7]))
+    await source.files.bulkAdd([gone, kept])
+    await source.documents.add({ ...document('doc-t', [gone.id], 100), deleted: 1, updatedAt: 200 })
+    await source.documents.add(document('doc-k', [kept.id], 100))
+    await purgeFiles(source, [gone.id], 200)
+    const backup = (await exportBackup(source)).blob
+
+    const zip = await readZip(backup)
+    expect(zip[`files/${gone.id}`]).toEqual(new Uint8Array(0))
+
+    const result = await importBackup(target, backup)
+
+    expect(result.imported).toBe(4)
+    const tombstone = await target.files.get(gone.id)
+    expect(tombstone).toMatchObject({ id: gone.id, deleted: 1, bytes: 0, updatedAt: 200 })
+    expect(new Uint8Array(await tombstone!.blob.arrayBuffer())).toEqual(new Uint8Array(0))
+    expect(await target.documents.get('doc-t')).toMatchObject({ deleted: 1, fileIds: [gone.id] })
+    const live = await target.files.get(kept.id)
+    expect(live).toMatchObject({ deleted: 0, bytes: 2 })
+    expect(new Uint8Array(await live!.blob.arrayBuffer())).toEqual(new Uint8Array([6, 7]))
+    expect(await target.documents.get('doc-k')).toMatchObject({ deleted: 0 })
+  })
+
+  it('document-library.purge.no-resurrect: restoring a backup taken before removal keeps the document and its bytes deleted', async () => {
+    const source = freshDb()
+    const target = freshDb()
+    const file = documentFile('doc-r', new Uint8Array([9, 9, 9]))
+    await source.files.add(file)
+    await source.documents.add(document('doc-r', [file.id], 100))
+    const oldBackup = (await exportBackup(source, new Date('2026-11-01T10:00:00Z'))).blob
+
+    // The device later removes the document from its claim: the file is purged and the document tombstoned.
+    await target.files.add(file)
+    await target.documents.add(document('doc-r', [file.id], 100))
+    await purgeFiles(target, [file.id], 300)
+    await target.documents.put({ ...document('doc-r', [file.id], 100), deleted: 1, updatedAt: 300 })
+    const outboxBefore = (await target.outbox.toArray()).map((op) => op.type)
+
+    await importBackup(target, oldBackup)
+
+    expect(await target.documents.get('doc-r')).toMatchObject({ deleted: 1, updatedAt: 300 })
+    const restored = await target.files.get(file.id)
+    expect(restored).toMatchObject({ deleted: 1, bytes: 0, updatedAt: 300 })
+    expect(new Uint8Array(await restored!.blob.arrayBuffer())).toEqual(new Uint8Array(0))
+    const outboxAfter = (await target.outbox.toArray()).map((op) => op.type)
+    expect(outboxAfter).toEqual(outboxBefore)
+    expect(outboxAfter).not.toContain('file.upsert')
+    expect(outboxAfter).not.toContain('document.upsert')
   })
 })
