@@ -6,7 +6,46 @@
 import { mergeCardFields, parseCardText, type CardFields } from '../domain/card-ocr'
 import { createOcrEngine, type OcrEngine } from '../lib/ocr-engine'
 import { prepareForOcr } from '../lib/imagePreprocess'
+import { readPdfPage, renderPage } from '../lib/pdf-read'
 import { todayIso } from '../lib/dates'
+
+/** A card PDF larger than this is refused before it is read. */
+export const CARD_PDF_MAX_BYTES = 20 * 1024 * 1024
+
+export type CardPdfRefusal = 'encrypted' | 'corrupt' | 'too-large'
+
+/** A card PDF that cannot be used; `reason` tells the caller which message to show. */
+export class CardPdfRefused extends Error {
+  readonly reason: CardPdfRefusal
+  constructor(reason: CardPdfRefusal) {
+    super(`card PDF refused: ${reason}`)
+    this.name = 'CardPdfRefused'
+    this.reason = reason
+  }
+}
+
+/**
+ * The chosen page of a card PDF as a JPEG (longest edge at most 2000 px) plus its text layer lines.
+ * Refuses with `CardPdfRefused` for a password, a damaged file or a file over CARD_PDF_MAX_BYTES.
+ */
+export async function cardImageFromPdf(file: Blob, pageNumber: number): Promise<{ image: Blob; textLines: string[] }> {
+  if (file.size > CARD_PDF_MAX_BYTES) throw new CardPdfRefused('too-large')
+  let reading: Awaited<ReturnType<typeof readPdfPage>>
+  try {
+    reading = await readPdfPage(file, pageNumber)
+  } catch (err) {
+    if (err instanceof RangeError) throw err
+    throw new CardPdfRefused('corrupt')
+  }
+  if (reading.encrypted) throw new CardPdfRefused('encrypted')
+  const image = await renderPage(file, pageNumber, 2000)
+  return { image, textLines: reading.textLines }
+}
+
+/** Card fields from the text-layer lines of a PDF page; no reading model is needed. */
+export function cardFieldsFromLines(lines: readonly string[], today: string): CardFields {
+  return parseCardText(lines, today)
+}
 
 export interface CardScanDeps {
   createEngine?: () => OcrEngine
