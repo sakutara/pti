@@ -215,7 +215,7 @@ Quy ước chung cho mọi task:
   - UI: W4
   - Done when: thêm qua `addClaimFiles`; "Xóa hóa đơn" qua `ConfirmRemove`; không còn bộ chọn
 
-- [ ] 8.5 Ngày hóa đơn, chọn số tiền gợi ý khác, dấu ảnh mờ trong hồ sơ
+- [x] 8.5 Ngày hóa đơn, chọn số tiền gợi ý khác, dấu ảnh mờ trong hồ sơ
   - Scenarios: document-library.edit.invoice, document-library.edit.invalid-amount, document-library.edit.invoice-date, document-library.edit.suggested-amount, document-library.edit.low-resolution-mark, document-library.add.low-resolution, document-ocr.review.other-candidate
   - Files: src/ui/wizard/StepInvoices.tsx, src/ui/wizard/ClaimPages.tsx, tests/unit/claim-wizard.test.tsx, tests/unit/claim-pages.test.tsx
   - Test: npx vitest run tests/unit/claim-wizard.test.tsx tests/unit/claim-pages.test.tsx && npx playwright test tests/e2e/claims.spec.ts --trace off
