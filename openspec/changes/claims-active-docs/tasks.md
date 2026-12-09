@@ -199,7 +199,7 @@ Quy ước chung cho mọi task:
   - UI: W4a
   - Done when: không còn `addFiles` + `attachDocuments`; thông báo thêm/lỗi/trùng như trước
 
-- [ ] 8.3 Dòng yêu cầu chứng từ: bỏ chọn từ kho, gỡ = xóa
+- [x] 8.3 Dòng yêu cầu chứng từ: bỏ chọn từ kho, gỡ = xóa
   - Scenarios: claims.docs.outpatient, claims.docs.breakdown-optional, claims.docs.optical, claims.docs.attach, claims.docs.reuse, claims.docs.detach, claims.docs.remove-cancel, claims.docs.progress, claims.docs.a11y
   - Files: src/ui/RequirementRow.tsx, src/ui/wizard/StepDocuments.tsx, tests/unit/requirement-row.test.tsx, tests/unit/claim-wizard.test.tsx
   - Test: npx vitest run tests/unit/requirement-row.test.tsx tests/unit/claim-wizard.test.tsx && npx playwright test tests/e2e/claims.spec.ts --trace off
