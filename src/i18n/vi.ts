@@ -198,7 +198,6 @@ export const vi = {
   'claim.docs.invoiceGuideHide': 'Ẩn hướng dẫn hóa đơn',
   'claim.req.capture': 'Chụp {title}',
   'claim.req.pick': 'Chọn ảnh {title}',
-  'claim.req.library': 'Chọn từ kho',
   'claim.req.remove': 'Gỡ {title} khỏi hồ sơ, chứng từ {n}',
   'claim.req.removeConfirm': 'Xóa chứng từ này khỏi hồ sơ?',
   'claim.docs.remove': 'Gỡ {name} khỏi hồ sơ',
