@@ -1,14 +1,13 @@
 import { useRef, useState } from 'preact/hooks'
-import { attachDocuments, detachDocuments } from '../data/claims-repo'
-import { addFiles } from '../data/documents-repo'
+import { addClaimFiles, removeClaimDocuments } from '../data/claims-repo'
 import { startOcrQueue } from '../data/ocr-queue'
 import { db } from '../db/db'
 import type { Claim } from '../domain/claim-types'
 import type { DocCategory, DocumentRecord } from '../domain/document-types'
 import type { Requirement } from '../domain/requirements-schema'
 import { t } from '../i18n'
+import { ConfirmRemove } from './ConfirmRemove'
 import { documentName, categoryLabel, useFilePreview } from './DocumentCard'
-import { DocumentPicker } from './DocumentPicker'
 import { IconButton } from './IconButton'
 
 export interface RequirementRowProps {
@@ -25,7 +24,7 @@ export interface RequirementRowProps {
 
 const CONTROL = 'min-h-11 min-w-0 rounded-xl border border-surface-2 bg-surface px-3 text-fluid-base text-ink'
 
-/** One attached document: thumbnail, name and the icon-only remove control, named with the requirement title. */
+/** One attached document: thumbnail, name and the remove control (asks for confirmation), named with the requirement. */
 function AttachedDoc({
   doc,
   title,
@@ -39,7 +38,7 @@ function AttachedDoc({
   index: number
   removable: boolean
   busy: boolean
-  onRemove(): void
+  onRemove(): Promise<void>
 }) {
   const thumb = useFilePreview(doc.fileIds[0], 160)
   return (
@@ -49,11 +48,11 @@ function AttachedDoc({
       </span>
       <span class="min-w-0 flex-1 text-fluid-sm text-ink">{documentName(doc)}</span>
       {removable && (
-        <IconButton
-          icon="photo-remove"
+        <ConfirmRemove
           label={t('claim.req.remove', { title, n: index + 1 })}
-          disabled={busy}
-          onClick={onRemove}
+          question={t('claim.req.removeConfirm')}
+          busy={busy}
+          onConfirm={onRemove}
         />
       )}
     </li>
@@ -62,7 +61,8 @@ function AttachedDoc({
 
 /**
  * One row of the document checklist: the requirement, its content checklist, the documents already attached, and the
- * controls to add (camera, pick a file, library) or to mark an optional item as not applicable.
+ * controls to take a photo, pick a file or mark an optional item as not applicable. Removing a document asks for
+ * confirmation and deletes it with its files.
  */
 export function RequirementRow({
   claim,
@@ -74,14 +74,13 @@ export function RequirementRow({
   onToggleNotApplicable,
 }: RequirementRowProps) {
   const [category, setCategory] = useState<DocCategory>(requirement.categories[0])
-  const [pickerOpen, setPickerOpen] = useState(false)
   const [busy, setBusy] = useState(false)
   const [notice, setNotice] = useState<string[]>([])
   const captureRef = useRef<HTMLInputElement>(null)
   const pickRef = useRef<HTMLInputElement>(null)
   const title = requirement.title
 
-  /** Each picked file becomes its own document of the chosen category and person, then the documents are attached. */
+  /** Each picked file becomes its own document of the chosen category and person, attached to this claim. */
   async function addPicked(input: HTMLInputElement) {
     const files = Array.from(input.files ?? [])
     input.value = ''
@@ -89,16 +88,12 @@ export function RequirementRow({
     setBusy(true)
     try {
       await onBeforeEdit()
-      const result = await addFiles(db, files, { personId: claim.personId, category })
-      if (result.added.length > 0) {
-        const attached = await attachDocuments(
-          db,
-          claim.id,
-          result.added.map((d) => d.id),
-        )
-        if (!attached.ok) setNotice(Object.values(attached.errors).map((code) => t(code)))
-        void startOcrQueue()
+      const result = await addClaimFiles(db, claim.id, files, { category })
+      if (!result.ok) {
+        setNotice(Object.values(result.errors).map((code) => t(code)))
+        return
       }
+      if (result.added.length > 0) void startOcrQueue()
       setNotice([
         ...result.failed.map((f) => t(f.code, { name: f.name })),
         ...result.duplicates.map((name) => t('documents.add.duplicate', { name })),
@@ -108,10 +103,16 @@ export function RequirementRow({
     }
   }
 
-  async function detach(doc: DocumentRecord) {
-    await onBeforeEdit()
-    const outcome = await detachDocuments(db, claim.id, [doc.id])
-    setNotice(outcome.ok ? [] : Object.values(outcome.errors).map((code) => t(code)))
+  /** Runs after "Xóa" only: the document and its files are deleted. */
+  async function remove(doc: DocumentRecord) {
+    setBusy(true)
+    try {
+      await onBeforeEdit()
+      const outcome = await removeClaimDocuments(db, claim.id, [doc.id])
+      setNotice(outcome.ok ? [] : Object.values(outcome.errors).map((code) => t(code)))
+    } finally {
+      setBusy(false)
+    }
   }
 
   return (
@@ -143,7 +144,7 @@ export function RequirementRow({
               index={index}
               removable={!readOnly}
               busy={busy}
-              onRemove={() => void detach(doc)}
+              onRemove={() => remove(doc)}
             />
           ))}
         </ul>
@@ -184,13 +185,6 @@ export function RequirementRow({
               disabled={busy}
               onClick={() => pickRef.current?.click()}
             />
-            <IconButton
-              icon="documents"
-              label={t('claim.req.library')}
-              showLabel
-              disabled={busy}
-              onClick={() => setPickerOpen((open) => !open)}
-            />
             {!requirement.required && (
               <IconButton
                 icon="not-applicable"
@@ -202,15 +196,6 @@ export function RequirementRow({
               />
             )}
           </div>
-          {pickerOpen && (
-            <DocumentPicker
-              claim={claim}
-              categories={requirement.categories}
-              onBeforeEdit={onBeforeEdit}
-              onAttached={() => setPickerOpen(false)}
-              onClose={() => setPickerOpen(false)}
-            />
-          )}
           <input
             ref={captureRef}
             type="file"

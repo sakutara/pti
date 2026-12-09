@@ -200,6 +200,8 @@ export const vi = {
   'claim.req.pick': 'Chọn ảnh {title}',
   'claim.req.library': 'Chọn từ kho',
   'claim.req.remove': 'Gỡ {title} khỏi hồ sơ, chứng từ {n}',
+  'claim.req.removeConfirm': 'Xóa chứng từ này khỏi hồ sơ?',
+  'claim.docs.remove': 'Gỡ {name} khỏi hồ sơ',
   'claim.req.category': 'Loại chứng từ khi thêm',
   'claim.picker.title': 'Chọn chứng từ từ kho',
   'claim.picker.empty': 'Không có chứng từ phù hợp trong kho.',

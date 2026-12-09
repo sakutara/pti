@@ -873,18 +873,33 @@ describe('claims.docs: documents step', () => {
     expect(screen.getByText('079192000123')).toBeInTheDocument()
   })
 
-  it('claims.docs.attach: a need_info claim keeps its status when a document is attached', async () => {
+  it('claims.docs.attach: a need_info claim keeps its status when a document is attached from the row', async () => {
     const claim = await openDocuments({ status: 'need_info' })
-    const doc = await seedDoc({ category: 'prescription', claimId: null })
     const row = await screen.findByRole('region', { name: 'Đơn thuốc hoặc sổ khám' })
-    fireEvent.click(within(row).getByRole('button', { name: 'Chọn từ kho' }))
-    fireEvent.click(await screen.findByRole('button', { name: 'Đơn thuốc' }))
-    fireEvent.click(button('Thêm vào hồ sơ'))
+    const input = row.querySelector<HTMLInputElement>('input[type="file"][capture]')
+    fireEvent.change(input!, { target: { files: [pickedFile('rx.jpg')] } })
 
     await waitFor(async () => {
-      expect((await db.documents.get(doc.id))?.claimId).toBe(claim.id)
+      const docs = await db.documents.where('claimId').equals(claim.id).toArray()
+      expect(docs).toHaveLength(1)
     })
     expect((await db.claims.get(claim.id))?.status).toBe('need_info')
+  })
+
+  it('claims.docs.detach: a document outside every requirement is removed only after "Xóa" and nothing else is written', async () => {
+    const claim = await openDocuments()
+    const loose = await seedDoc({ claimId: claim.id, category: 'other', fileIds: [] })
+    const others = await screen.findByRole('region', { name: 'Chứng từ khác trong hồ sơ' })
+    fireEvent.click(within(others).getByRole('button', { name: /^Gỡ / }))
+    const group = within(others).getByRole('group')
+    fireEvent.click(within(group).getByRole('button', { name: 'Hủy' }))
+    expect((await db.documents.get(loose.id))?.deleted).toBe(0)
+
+    fireEvent.click(within(others).getByRole('button', { name: /^Gỡ / }))
+    fireEvent.click(within(within(others).getByRole('group')).getByRole('button', { name: 'Xóa' }))
+    await waitFor(async () => {
+      expect(await db.documents.get(loose.id)).toMatchObject({ claimId: claim.id, deleted: 1 })
+    })
   })
 })
 
