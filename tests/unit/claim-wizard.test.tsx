@@ -864,7 +864,8 @@ describe('document-library.edit: invoice date, amount and suggestions in the inv
 
     for (const raw of ['0', '-5', 'abc']) {
       fireEvent.change(input, { target: { value: raw } })
-      expect(await screen.findByRole('alert')).toHaveTextContent('Số tiền phải là số nguyên dương.')
+      // Wait for this alert specifically: an unrelated alert (person lookup) can show first while the claim loads.
+      await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('Số tiền phải là số nguyên dương.'))
       expect((await db.documents.get(invoice.id))?.amount).toBe(200000)
     }
   })
