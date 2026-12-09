@@ -257,7 +257,7 @@ Quy ước chung cho mọi task:
   - UI: —
   - Done when: ba hàm không còn; test cũ cần dữ liệu thì dựng bằng `addClaimFiles`, không bỏ khẳng định nào còn đúng
 
-- [ ] 9.4 Xóa `mergeDocuments`, `addPages`, `listDocuments`, `softDelete` và chuỗi không dùng
+- [x] 9.4 Xóa `mergeDocuments`, `addPages`, `listDocuments`, `softDelete` và chuỗi không dùng
   - Scenarios: document-library.add.capture
   - Files: src/data/documents-repo.ts, tests/unit/documents-repo.test.ts, tests/unit/ocr-queue.test.ts, src/i18n/vi.ts
   - Test: npx tsc -b && npx vitest run
