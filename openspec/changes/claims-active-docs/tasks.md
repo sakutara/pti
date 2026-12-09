@@ -207,7 +207,7 @@ Quy ước chung cho mọi task:
   - UI: W4
   - Done when: không còn "Chọn từ kho"; mọi nút gỡ qua `ConfirmRemove`
 
-- [ ] 8.4 Bước hóa đơn: bỏ chọn từ kho, xóa hóa đơn có xác nhận
+- [x] 8.4 Bước hóa đơn: bỏ chọn từ kho, xóa hóa đơn có xác nhận
   - Scenarios: claims.invoices.total, claims.invoices.unconfirmed, claims.invoices.remove, claims.invoices.pick, document-ocr.review.confirm, document-ocr.review.keep-manual
   - Files: src/ui/wizard/StepInvoices.tsx, tests/unit/claim-wizard.test.tsx
   - Test: npx vitest run tests/unit/claim-wizard.test.tsx && npx playwright test tests/e2e/claims.spec.ts --trace off
