@@ -267,7 +267,7 @@ Quy ước chung cho mọi task:
 
 ## 10. Trang quyền riêng tư
 
-- [ ] 10.1 Ghi lưu trữ, xóa hồ sơ, tự dọn (VI và EN)
+- [x] 10.1 Ghi lưu trữ, xóa hồ sơ, tự dọn (VI và EN)
   - Scenarios: public-pages.privacy.deletion
   - Files: public/privacy/index.html, tests/unit/public-pages.test.ts
   - Test: npx vitest run tests/unit/public-pages.test.ts && npx playwright test tests/e2e/public-pages.spec.ts --trace off
