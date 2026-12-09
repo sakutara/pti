@@ -277,7 +277,7 @@ Quy ước chung cho mọi task:
 
 ## 11. Ảnh thẻ từ PDF
 
-- [ ] 11.1 `cardImageFromPdf` và `cardFieldsFromLines`
+- [x] 11.1 `cardImageFromPdf` và `cardFieldsFromLines`
   - Scenarios: card-scan.pdf.one-page, card-scan.pdf.text-layer, card-scan.pdf.refused
   - Files: src/data/card-scan.ts, tests/unit/card-pdf.test.ts
   - Test: npx vitest run tests/unit/card-pdf.test.ts
