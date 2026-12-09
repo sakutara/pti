@@ -290,45 +290,6 @@ export async function listClaimDocuments(db: AppDB, claimId: string): Promise<Do
   return rows.filter((d) => d.deleted === 0).sort((a, b) => a.createdAt - b.createdAt)
 }
 
-/** Documents the claim can take: not attached to any other claim. Newest first. */
-export async function pickableDocuments(db: AppDB, claimId: string): Promise<DocumentRecord[]> {
-  const rows = await db.documents.filter((d) => d.deleted === 0 && (d.claimId === null || d.claimId === claimId)).toArray()
-  return rows.sort((a, b) => b.createdAt - a.createdAt)
-}
-
-/**
- * Attaches documents to a live claim. A document of another claim, or of another person, is refused and
- * nothing is attached. Recomputes the total in the same transaction.
- */
-export async function attachDocuments(db: AppDB, claimId: string, documentIds: ReadonlyArray<string>): Promise<ClaimResult> {
-  return db.transaction('rw', db.claims, db.documents, db.files, db.outbox, async (): Promise<ClaimResult> => {
-    const claim = await liveClaim(db, claimId)
-    if (!claim) return { ok: false, errors: notFound }
-    if (!DOCUMENTS_EDITABLE.includes(claim.status)) return { ok: false, errors: locked }
-
-    const docs: DocumentRecord[] = []
-    for (const id of new Set(documentIds)) {
-      const doc = await db.documents.get(id)
-      if (!doc || doc.deleted === 1) return { ok: false, errors: { documentId: 'error.documentNotFound' } }
-      if (doc.claimId !== null && doc.claimId !== claimId) return { ok: false, errors: { documentId: 'error.documentInClaim' } }
-      if (doc.personId !== null && doc.personId !== claim.personId) {
-        return { ok: false, errors: { documentId: 'error.documentOtherPerson' } }
-      }
-      docs.push(doc)
-    }
-
-    const t = now()
-    const moved = docs.filter((doc) => doc.claimId !== claimId)
-    for (const doc of moved) {
-      const next: DocumentRecord = { ...doc, claimId, updatedAt: t }
-      await db.documents.put(next)
-      await enqueue(db, { type: 'document.upsert', entity: 'document', entityId: doc.id, payload: next })
-    }
-    await afterDocumentsChanged(db, claim, moved.length > 0, t)
-    return { ok: true, claim: (await liveClaim(db, claimId)) ?? claim }
-  })
-}
-
 /**
  * Adds picked photos or PDFs to a claim that takes documents (draft, ready, need_info). Each file becomes a document of
  * the claim and of its insured person, written with its file in one transaction that checks the claim again.
@@ -349,33 +310,6 @@ export async function addClaimFiles(
     return DOCUMENTS_EDITABLE.includes(stored.status) ? null : locked
   }
   return storeClaimFiles(db, { id: claimId, gate }, files, { ...input, personId: claim.personId }, deps)
-}
-
-/** Returns documents of the claim to the library. Their fields and files stay as they are. */
-export async function detachDocuments(db: AppDB, claimId: string, documentIds: ReadonlyArray<string>): Promise<ClaimResult> {
-  return db.transaction('rw', db.claims, db.documents, db.files, db.outbox, async (): Promise<ClaimResult> => {
-    const claim = await liveClaim(db, claimId)
-    if (!claim) return { ok: false, errors: notFound }
-    if (!DOCUMENTS_EDITABLE.includes(claim.status)) return { ok: false, errors: locked }
-
-    const docs: DocumentRecord[] = []
-    for (const id of new Set(documentIds)) {
-      const doc = await db.documents.get(id)
-      if (!doc || doc.deleted === 1 || doc.claimId !== claimId) {
-        return { ok: false, errors: { documentId: 'error.documentNotInClaim' } }
-      }
-      docs.push(doc)
-    }
-
-    const t = now()
-    for (const doc of docs) {
-      const next: DocumentRecord = { ...doc, claimId: null, updatedAt: t }
-      await db.documents.put(next)
-      await enqueue(db, { type: 'document.upsert', entity: 'document', entityId: doc.id, payload: next })
-    }
-    await afterDocumentsChanged(db, claim, docs.length > 0, t)
-    return { ok: true, claim: (await liveClaim(db, claimId)) ?? claim }
-  })
 }
 
 /**
