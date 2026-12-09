@@ -113,7 +113,7 @@ Quy ước chung cho mọi task:
   - UI: —
   - Done when: không đồng ý thì không xóa chứng từ nào nhưng vẫn làm rỗng bytes tệp đã xóa trước đây (không op, không đổi `updatedAt`); không có đồng ý ngầm (kể cả máy mới) — chỉ `grantCleanupConsent` từ "Xóa ngay"; mỗi chứng từ một transaction, kiểm lại điều kiện bên trong (tham số test `deps.beforeEach(documentId)`); single-flight; mọi fixture "giữ" của 5.1 chạy qua `cleanupDocuments` vẫn nguyên; export thêm `grantCleanupConsent`, `getLastCleanup`, signal `cleanupRemoved: number | null`; `cleanup.consent`, `cleanup.last` nằm trong `DEVICE_ONLY_SETTINGS`
 
-- [ ] 5.3 Chạy dọn khi mở và sau khôi phục; dòng lần dọn ở Tài khoản
+- [x] 5.3 Chạy dọn khi mở và sau khôi phục; dòng lần dọn ở Tài khoản
   - Scenarios: document-library.cleanup.after-restore, document-library.cleanup.log
   - Files: src/main.tsx, src/ui/BackupSection.tsx, tests/unit/backup-section.test.tsx
   - Test: npx vitest run tests/unit/backup-section.test.tsx && npx tsc -b && npx playwright test tests/e2e/account.spec.ts --trace off
