@@ -303,7 +303,7 @@ Quy ước chung cho mọi task:
 
 ## 12. E2E
 
-- [ ] 12.1 E2E danh sách, trạng thái, Trang chủ
+- [x] 12.1 E2E danh sách, trạng thái, Trang chủ
   - Scenarios: claims.list.default-active, claims.list.layout.narrow, claims.list.layout.wide, claims.status-text.list, claims.status-text.detail, claims.status-text.reason-selectable, claim-tracking.status.approved-auto, claims.invoice.not-on-home, claims.invoice.old-route, app-shell.home.shortcuts
   - Files: tests/e2e/claims-status.spec.ts
   - Test: npx playwright test tests/e2e/claims-status.spec.ts --trace off
