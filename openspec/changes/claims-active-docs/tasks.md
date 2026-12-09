@@ -249,7 +249,7 @@ Quy ước chung cho mọi task:
   - UI: —
   - Done when: các file (trừ `DocumentCard.tsx`) và test của chúng bị xóa; `DocumentCard.tsx` chỉ còn `useLive`, `useFilePreview`, `documentName`, `categoryLabel`; test `InvoiceGuide` còn xanh (chủ yếu là xóa file, vượt 5 file là chấp nhận)
 
-- [ ] 9.3 Xóa `pickableDocuments`, `attachDocuments`, `detachDocuments`
+- [x] 9.3 Xóa `pickableDocuments`, `attachDocuments`, `detachDocuments`
   - Scenarios: claims.invoices.pick, claims.docs.detach
   - Files: src/data/claims-repo.ts, tests/unit/claims-repo.test.ts
   - Test: npx tsc -b && npx vitest run tests/unit/claims-repo.test.ts
