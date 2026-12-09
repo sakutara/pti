@@ -116,6 +116,43 @@ describe('public-pages.privacy', () => {
     expect(privacyText).toContain(normalise('Xóa toàn bộ dữ liệu trên máy'))
   })
 
+  it('public-pages.privacy.deletion: Vietnamese names archiving, deleting a completed claim, deleting a draft and automatic cleanup', () => {
+    expect(privacyText).toContain(normalise('Lưu trữ hồ sơ đã hoàn thành'))
+    expect(privacyText).toContain(normalise('xóa tệp chứng từ của hồ sơ'))
+    expect(privacyText).toContain(normalise('Xóa hồ sơ đã hoàn thành'))
+    expect(privacyText).toContain(normalise('xóa hồ sơ và toàn bộ chứng từ của hồ sơ đó'))
+    expect(privacyText).toContain(normalise('Xóa hồ sơ nháp'))
+    expect(privacyText).toContain(normalise('Tự dọn'))
+    expect(privacyText).toContain(normalise('chứng từ không còn thuộc hồ sơ nào'))
+  })
+
+  it('public-pages.privacy.deletion: Vietnamese says the first cleanup is announced before anything is deleted', () => {
+    expect(privacyText).toContain(normalise('Lần đầu trên mỗi thiết bị'))
+    expect(privacyText).toContain(normalise('ứng dụng hiện thông báo và chưa xóa gì'))
+    expect(privacyText).toContain(normalise('bấm “Xóa ngay”'))
+  })
+
+  it('public-pages.privacy.deletion: Vietnamese says none of the deletions can be undone', () => {
+    expect(privacyText).toContain(normalise('Không thao tác nào trong số này khôi phục được'))
+  })
+
+  it('public-pages.privacy.deletion: English names archiving, deleting a completed claim, deleting a draft and automatic cleanup', () => {
+    const en = plainText(englishPrivacy)
+    expect(en).toContain('Archive a completed claim deletes its document files')
+    expect(en).toContain('Delete a completed claim removes the claim and all its documents')
+    expect(en).toContain('Delete a draft removes it and its documents')
+    expect(en).toContain('Automatic cleanup deletes documents that no longer belong to any claim')
+  })
+
+  it('public-pages.privacy.deletion: English says the first cleanup is announced before anything is deleted', () => {
+    const en = plainText(englishPrivacy)
+    expect(en).toContain('The first time on each device, the app shows a notice and deletes nothing until you choose “Delete now”')
+  })
+
+  it('public-pages.privacy.deletion: English says none of the deletions can be undone', () => {
+    expect(plainText(englishPrivacy)).toContain('None of these deletions can be undone')
+  })
+
   it('public-pages.privacy.contact: shows a real contact email and no placeholder', () => {
     expect(privacy).not.toContain('__CONTACT_EMAIL__')
     expect(privacy).toMatch(/href="mailto:[^"@\s]+@[^"\s]+\.[a-z]{2,}"/)
