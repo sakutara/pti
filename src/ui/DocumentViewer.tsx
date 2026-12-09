@@ -174,6 +174,11 @@ export function DocumentViewer({ documents, startId, onClose }: DocumentViewerPr
             <h2 id="document-viewer-title" class="truncate text-fluid-lg font-semibold">
               {title}
             </h2>
+            {doc?.lowResolution ? (
+              <span class="select-none rounded-md bg-surface px-2 py-0.5 text-fluid-sm text-amber-700 dark:text-amber-400">
+                {t('documents.status.lowResolution')}
+              </span>
+            ) : null}
             {doc && doc.amount !== null ? <p class="text-fluid-sm text-ink-muted">{formatVnd(doc.amount)}</p> : null}
           </div>
           <IconButton icon="close" label={t('common.close')} data-autofocus onClick={finish} />

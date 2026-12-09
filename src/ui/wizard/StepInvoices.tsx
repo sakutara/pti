@@ -1,6 +1,6 @@
 import { useRef, useState } from 'preact/hooks'
 import { addClaimFiles, listClaimDocuments, removeClaimDocuments } from '../../data/claims-repo'
-import { confirmAmount } from '../../data/documents-repo'
+import { confirmAmount, updateDocument } from '../../data/documents-repo'
 import { startOcrQueue } from '../../data/ocr-queue'
 import { db } from '../../db/db'
 import type { Claim } from '../../domain/claim-types'
@@ -50,6 +50,7 @@ export function StepInvoices({ claim, readOnly, onBeforeEdit }: StepInvoicesProp
         ...(result.added.length > 0 ? [t('claim.invoices.addDone', { count: result.added.length })] : []),
         ...result.failed.map((f) => t(f.code, { name: f.name })),
         ...result.duplicates.map((name) => t('documents.add.duplicate', { name })),
+        ...result.lowResolution.map((name) => t('documents.add.lowResolution', { name })),
       ])
     } finally {
       setBusy(false)
@@ -71,6 +72,13 @@ export function StepInvoices({ claim, readOnly, onBeforeEdit }: StepInvoicesProp
   async function confirmProposal(doc: DocumentRecord) {
     await onBeforeEdit()
     const outcome = await confirmAmount(db, doc.id)
+    setErrors(outcome.ok ? [] : Object.values(outcome.errors).map((code) => t(code)))
+  }
+
+  /** Picks one of the amounts read from the image: it becomes the confirmed amount of the invoice. */
+  async function pickCandidate(doc: DocumentRecord, amount: number) {
+    await onBeforeEdit()
+    const outcome = await confirmAmount(db, doc.id, amount)
     setErrors(outcome.ok ? [] : Object.values(outcome.errors).map((code) => t(code)))
   }
 
@@ -103,6 +111,7 @@ export function StepInvoices({ claim, readOnly, onBeforeEdit }: StepInvoicesProp
               onBeforeEdit={onBeforeEdit}
               onError={(message) => setErrors([message])}
               onConfirm={() => void confirmProposal(doc)}
+              onPickCandidate={(amount) => void pickCandidate(doc, amount)}
               onRemove={() => removeInvoice(doc)}
             />
           ))}
@@ -173,18 +182,41 @@ interface InvoiceRowProps {
   onBeforeEdit(): Promise<void>
   onError(message: string): void
   onConfirm(): void
+  onPickCandidate(amount: number): void
   onRemove(): Promise<void>
 }
 
+const DATE_CONTROL = 'min-h-11 min-w-0 rounded-xl border border-surface-2 bg-surface px-3 text-fluid-base text-ink disabled:opacity-70'
+
 /**
  * One invoice: its thumbnail and an in-place toggle for the large image (the wizard state stays on this page), then the
- * amount. The image sits above the field on narrow screens and beside it from 1024 px.
+ * amount, the amounts read from the image, the invoice date and the actions. The image sits above the field on narrow
+ * screens and beside it from 1024 px.
  */
-function InvoiceRow({ doc, number, readOnly, busy, onBeforeEdit, onError, onConfirm, onRemove }: InvoiceRowProps) {
+function InvoiceRow({
+  doc,
+  number,
+  readOnly,
+  busy,
+  onBeforeEdit,
+  onError,
+  onConfirm,
+  onPickCandidate,
+  onRemove,
+}: InvoiceRowProps) {
   const [enlarged, setEnlarged] = useState(false)
   const thumb = useFilePreview(doc.fileIds[0], 480)
   const large = useFilePreview(enlarged ? doc.fileIds[0] : undefined, 1600)
   const unconfirmed = doc.amount !== null && !doc.amountConfirmed
+  const showSuggestions = !readOnly && !doc.amountConfirmed && doc.ocrCandidates.length > 1
+
+  /** Saves the invoice date; an empty field clears it. */
+  async function commitDate(raw: string) {
+    await onBeforeEdit()
+    const outcome = await updateDocument(db, doc.id, { docDate: raw === '' ? null : raw })
+    if (!outcome.ok) onError(Object.values(outcome.errors).map((code) => t(code)).join(' '))
+  }
+
   return (
     <li class="flex flex-col gap-2 rounded-xl bg-surface-2 p-3 lg:flex-row lg:flex-wrap lg:items-start">
       <div class="flex w-full flex-col gap-2 lg:w-48 lg:shrink-0">
@@ -209,6 +241,11 @@ function InvoiceRow({ doc, number, readOnly, busy, onBeforeEdit, onError, onConf
               {t('claim.invoices.unconfirmed')}
             </span>
           )}
+          {doc.lowResolution && (
+            <span class="select-none rounded-md bg-surface px-2 py-0.5 text-fluid-sm text-amber-700 dark:text-amber-400">
+              {t('documents.status.lowResolution')}
+            </span>
+          )}
           {doc.amount === null && doc.ocrStatus === 'pending' && (
             <span class="text-fluid-sm text-ink-muted">{t('claim.invoices.pending')}</span>
           )}
@@ -220,6 +257,45 @@ function InvoiceRow({ doc, number, readOnly, busy, onBeforeEdit, onError, onConf
           onBeforeEdit={onBeforeEdit}
           onError={onError}
         />
+        {doc.ocrStatus === 'done' && doc.amount === null && doc.ocrCandidates.length === 0 && (
+          <p class="text-fluid-sm text-ink-muted">{t('documents.amount.none')}</p>
+        )}
+        {showSuggestions && (
+          <div class="flex flex-col gap-2">
+            <p class="text-fluid-sm font-medium text-ink">{t('claim.invoices.candidates')}</p>
+            <ul class="flex flex-wrap gap-2">
+              {doc.ocrCandidates.map((c) => (
+                <li key={c.amount} class="flex flex-col items-start gap-1">
+                  <button
+                    type="button"
+                    aria-pressed={doc.amount === c.amount}
+                    disabled={busy}
+                    onClick={() => onPickCandidate(c.amount)}
+                    class="min-h-11 rounded-xl bg-surface-2 px-3 text-fluid-base font-medium tabular-nums text-ink hover:brightness-95 focus-visible:outline-2 focus-visible:outline-accent aria-pressed:ring-2 aria-pressed:ring-accent"
+                  >
+                    {formatVnd(c.amount)}
+                  </button>
+                  <span class="text-fluid-sm text-ink-muted">
+                    {c.confidence === 'high' ? t('claim.invoices.candidateLabeled') : t('claim.invoices.candidateUnlabeled')}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+        <div class="flex flex-col gap-1">
+          <label for={`invoice-date-${doc.id}`} class="text-fluid-sm text-ink-muted">
+            {t('claim.invoices.dateLabel', { n: number })}
+          </label>
+          <input
+            id={`invoice-date-${doc.id}`}
+            type="date"
+            value={doc.docDate ?? ''}
+            disabled={readOnly}
+            class={DATE_CONTROL}
+            onChange={(e) => void commitDate(e.currentTarget.value)}
+          />
+        </div>
         {!readOnly && (
           <div class="flex flex-wrap gap-2">
             {unconfirmed && doc.amount !== null && (

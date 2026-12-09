@@ -46,7 +46,14 @@ function AttachedDoc({
       <span class="flex size-14 shrink-0 items-center justify-center overflow-hidden rounded-md bg-surface-2">
         {thumb ? <img src={thumb} alt="" class="size-full object-cover" /> : null}
       </span>
-      <span class="min-w-0 flex-1 text-fluid-sm text-ink">{documentName(doc)}</span>
+      <span class="flex min-w-0 flex-1 flex-col items-start gap-1">
+        <span class="text-fluid-sm text-ink">{documentName(doc)}</span>
+        {doc.lowResolution && (
+          <span class="select-none rounded-md bg-surface-2 px-2 py-0.5 text-fluid-sm text-amber-700 dark:text-amber-400">
+            {t('documents.status.lowResolution')}
+          </span>
+        )}
+      </span>
       {removable && (
         <ConfirmRemove
           label={t('claim.req.remove', { title, n: index + 1 })}
@@ -97,6 +104,7 @@ export function RequirementRow({
       setNotice([
         ...result.failed.map((f) => t(f.code, { name: f.name })),
         ...result.duplicates.map((name) => t('documents.add.duplicate', { name })),
+        ...result.lowResolution.map((name) => t('documents.add.lowResolution', { name })),
       ])
     } finally {
       setBusy(false)

@@ -27,8 +27,9 @@ afterAll(() => vi.unstubAllGlobals())
 const { fakeDownscale, fakePdf } = vi.hoisted(() => ({
   fakeDownscale: async (file: Blob & { name?: string }) => ({
     blob: new Blob([await file.text()], { type: 'image/jpeg' }),
-    width: 2000,
-    height: 1500,
+    // A file named "small-…" has its longest edge under the 1200 px low-resolution edge.
+    width: file.name?.startsWith('small-') ? 800 : 2000,
+    height: file.name?.startsWith('small-') ? 600 : 1500,
   }),
   fakePdf: async () => ({ pages: 1, encrypted: false, textLines: [] as string[] }),
 }))
@@ -827,6 +828,168 @@ describe('claims.invoices: invoices step totals and actions', () => {
       expect((await db.documents.get(invoice.id))?.amount).toBe(350000)
     })
     expect(await screen.findByText('350.000 đ', { selector: '[data-total]' })).toBeInTheDocument()
+  })
+})
+
+describe('document-library.edit: invoice date, amount and suggestions in the invoice row', () => {
+  async function openInvoices(over: Partial<Claim> = {}) {
+    const claim = await seedClaim({ wizardStep: 3, ...over })
+    setRoute(`/claims/${claim.id}/edit`)
+    render(<ClaimWizard />)
+    await screen.findByText('Bước 3 / 3: Kiểm tra và gửi')
+    return claim
+  }
+
+  it('document-library.edit.invoice: an invoice set to date 2026-11-20 and amount 750000 stores both as a confirmed manual amount', async () => {
+    const claim = await openInvoices()
+    const invoice = await seedDoc({ claimId: claim.id, amount: 200000, amountConfirmed: false, amountSource: 'ocr' })
+
+    fireEvent.change(await screen.findByLabelText('Ngày hóa đơn 1'), { target: { value: '2026-11-20' } })
+    fireEvent.change(screen.getByLabelText('Số tiền hóa đơn 1'), { target: { value: '750000' } })
+
+    await waitFor(async () => {
+      expect(await db.documents.get(invoice.id)).toMatchObject({
+        docDate: '2026-11-20',
+        amount: 750000,
+        amountSource: 'manual',
+        amountConfirmed: true,
+      })
+    })
+  })
+
+  it('document-library.edit.invalid-amount: 0, a negative or a non-number amount is refused with an error and nothing is saved', async () => {
+    const claim = await openInvoices()
+    const invoice = await seedDoc({ claimId: claim.id, amount: 200000, amountConfirmed: true, amountSource: 'manual' })
+    const input = (await screen.findByLabelText('Số tiền hóa đơn 1')) as HTMLInputElement
+
+    for (const raw of ['0', '-5', 'abc']) {
+      fireEvent.change(input, { target: { value: raw } })
+      expect(await screen.findByRole('alert')).toHaveTextContent('Số tiền phải là số nguyên dương.')
+      expect((await db.documents.get(invoice.id))?.amount).toBe(200000)
+    }
+  })
+
+  it('document-library.edit.invoice-date: an invoice read with date 2026-11-15 changes to 2026-11-14 through "Ngày hóa đơn 1"', async () => {
+    const claim = await openInvoices()
+    const invoice = await seedDoc({ claimId: claim.id, docDate: '2026-11-15', amount: 300000, amountConfirmed: true, amountSource: 'manual' })
+
+    const input = (await screen.findByLabelText('Ngày hóa đơn 1')) as HTMLInputElement
+    expect(input).toHaveValue('2026-11-15')
+    fireEvent.change(input, { target: { value: '2026-11-14' } })
+
+    await waitFor(async () => {
+      expect((await db.documents.get(invoice.id))?.docDate).toBe('2026-11-14')
+    })
+  })
+
+  it('document-library.edit.suggested-amount: tapping the 2.500.000 suggestion of an unconfirmed invoice confirms it and the total follows', async () => {
+    const claim = await openInvoices()
+    const invoice = await seedDoc({
+      claimId: claim.id,
+      amount: 2718900,
+      amountConfirmed: false,
+      amountSource: 'ocr',
+      ocrStatus: 'done',
+      ocrCandidates: [
+        { amount: 2718900, confidence: 'high' },
+        { amount: 2500000, confidence: 'low' },
+      ],
+    })
+    await db.claims.update(claim.id, { totalClaimed: 0 })
+
+    fireEvent.click(await screen.findByRole('button', { name: '2.500.000 đ' }))
+
+    await waitFor(async () => {
+      expect(await db.documents.get(invoice.id)).toMatchObject({
+        amount: 2500000,
+        amountSource: 'ocr',
+        amountConfirmed: true,
+      })
+      expect((await db.claims.get(claim.id))?.totalClaimed).toBe(2500000)
+    })
+  })
+
+  it('document-ocr.review.other-candidate: the suggestions show the amount in use as pressed and label each one by its total label', async () => {
+    const claim = await openInvoices()
+    await seedDoc({
+      claimId: claim.id,
+      amount: 2718900,
+      amountConfirmed: false,
+      amountSource: 'ocr',
+      ocrStatus: 'done',
+      ocrCandidates: [
+        { amount: 2718900, confidence: 'high' },
+        { amount: 2500000, confidence: 'low' },
+      ],
+    })
+
+    expect(await screen.findByRole('button', { name: '2.718.900 đ' })).toHaveAttribute('aria-pressed', 'true')
+    expect(screen.getByRole('button', { name: '2.500.000 đ' })).toHaveAttribute('aria-pressed', 'false')
+    expect(screen.getByText('có nhãn tổng tiền')).toBeInTheDocument()
+    expect(screen.getByText('không rõ nhãn')).toBeInTheDocument()
+    expect(screen.getByText('Số tiền đọc được:')).toBeInTheDocument()
+  })
+
+  it('document-ocr.review.other-candidate: a read with no amount and no suggestion says so and asks for a typed amount', async () => {
+    const claim = await openInvoices()
+    await seedDoc({ claimId: claim.id, amount: null, ocrStatus: 'done', ocrCandidates: [] })
+
+    expect(await screen.findByText('Chưa đọc được tổng tiền, hãy nhập tay.')).toBeInTheDocument()
+  })
+
+  it('document-library.edit.low-resolution-mark: a low-resolution invoice shows "Ảnh có thể mờ" in its row', async () => {
+    const claim = await openInvoices()
+    await seedDoc({ claimId: claim.id, amount: 300000, amountConfirmed: true, amountSource: 'manual', lowResolution: true })
+    await seedDoc({ claimId: claim.id, amount: 450000, amountConfirmed: true, amountSource: 'manual', lowResolution: false })
+
+    const blurred = (await screen.findByText('300.000 đ')).closest('li') as HTMLElement
+    expect(within(blurred).getByText('Ảnh có thể mờ')).toBeInTheDocument()
+    const sharp = (await screen.findByText('450.000 đ')).closest('li') as HTMLElement
+    expect(within(sharp).queryByText('Ảnh có thể mờ')).toBeNull()
+  })
+
+  it('document-library.add.low-resolution: an invoice picked under 1200 px is stored and the step says it may be unreadable', async () => {
+    const claim = await openInvoices()
+    const invoices = document.getElementById('claim-section-invoices') as HTMLElement
+    const pick = invoices.querySelector('input[type="file"]:not([capture])') as HTMLInputElement
+    fireEvent.change(pick, { target: { files: [pickedFile('small-hoadon.jpg')] } })
+
+    expect(await screen.findByText('small-hoadon.jpg có thể không đủ rõ để đọc.')).toBeInTheDocument()
+    await waitFor(async () => {
+      const docs = (await db.documents.toArray()).filter((d) => d.claimId === claim.id)
+      expect(docs).toMatchObject([{ category: 'invoice', lowResolution: true }])
+    })
+  })
+
+  it('document-library.add.low-resolution: a photo under 1200 px taken on the first step says it may be unreadable', async () => {
+    await seedClaim({ wizardStep: 0 })
+    setRoute(`/claims/${(await db.claims.toArray())[0].id}/edit`)
+    render(<ClaimWizard />)
+
+    const picker = (await waitFor(() => {
+      const el = document.querySelector('[data-testid="claim-pick"]') as HTMLInputElement | null
+      expect(el).not.toBeNull()
+      return el
+    })) as HTMLInputElement
+    fireEvent.change(picker, { target: { files: [pickedFile('small-receipt.jpg')] } })
+
+    expect(await screen.findByText('small-receipt.jpg có thể không đủ rõ để đọc.')).toBeInTheDocument()
+  })
+
+  it('document-library.add.low-resolution: a picture under 1200 px attached to a requirement says it may be unreadable and marks its row', async () => {
+    const claim = await seedClaim({ wizardStep: 4 })
+    setRoute(`/claims/${claim.id}/edit`)
+    render(<ClaimWizard />)
+    const row = await screen.findByRole('region', { name: 'Đơn thuốc hoặc sổ khám' })
+    const input = row.querySelector<HTMLInputElement>('input[type="file"][capture]')
+    fireEvent.change(input!, { target: { files: [pickedFile('small-rx.jpg')] } })
+
+    expect(await within(row).findByText('small-rx.jpg có thể không đủ rõ để đọc.')).toBeInTheDocument()
+    await waitFor(async () => {
+      const docs = await db.documents.where('claimId').equals(claim.id).toArray()
+      expect(docs).toMatchObject([{ category: 'prescription', lowResolution: true }])
+    })
+    expect(await within(row).findByText('Ảnh có thể mờ')).toBeInTheDocument()
   })
 })
 
