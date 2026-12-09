@@ -335,7 +335,7 @@ Quy ước chung cho mọi task:
   - UI: W5, W6
   - Done when: nạp IndexedDB rồi tải lại: chưa đồng ý không mất gì; sau "Xóa ngay" chỉ chứng từ không dùng đến mất, chứng từ của hồ sơ sống còn
 
-- [ ] 12.5 E2E thẻ từ PDF
+- [x] 12.5 E2E thẻ từ PDF
   - Scenarios: card-scan.pdf.one-page, card-scan.pdf.pages, card-scan.pdf.refused, card-scan.pdf.wallet, card-scan.pdf.layout.narrow, card-scan.pdf.layout.wide
   - Files: tests/e2e/card-pdf.spec.ts
   - Test: npx playwright test tests/e2e/card-pdf.spec.ts --trace off
