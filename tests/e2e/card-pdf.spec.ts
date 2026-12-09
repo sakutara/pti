@@ -44,6 +44,29 @@ async function makePdf(pages: number): Promise<Buffer> {
   return Buffer.from(await doc.save())
 }
 
+/** Three pages that tell each other apart: a different size and a solid colour each (red, green, blue). */
+async function makeDistinctPdf(): Promise<Buffer> {
+  const doc = await PDFDocument.create()
+  const pages: Array<{ size: [number, number]; colour: [number, number, number] }> = [
+    { size: [540, 340], colour: [1, 0, 0] },
+    { size: [400, 300], colour: [0, 1, 0] },
+    { size: [300, 500], colour: [0, 0, 1] },
+  ]
+  for (const { size, colour } of pages) {
+    const page = doc.addPage(size)
+    page.drawRectangle({ x: 0, y: 0, width: size[0], height: size[1], color: rgb(...colour) })
+  }
+  return Buffer.from(await doc.save())
+}
+
+/** One page of 2400 x 1600 pt: rendered at its natural size it would have a 2400 px edge, above the 2000 px card limit. */
+async function makeLargePdf(): Promise<Buffer> {
+  const doc = await PDFDocument.create()
+  const page = doc.addPage([2400, 1600])
+  page.drawRectangle({ x: 0, y: 0, width: 2400, height: 1600, color: rgb(0.9, 0.9, 0.2) })
+  return Buffer.from(await doc.save())
+}
+
 /** Object list to a PDF file with a correct cross-reference table. `trailerExtra` is added to the trailer. */
 function assemblePdf(objects: string[], trailerExtra: string): Buffer {
   let body = '%PDF-1.4\n'
@@ -110,6 +133,15 @@ interface StoredCards {
   cardFiles: CardFileRow[]
   /** Records of any kind (live or deleted) whose mime or blob type is PDF. Must be 0: a PDF is never stored. */
   pdfRows: number
+  /** The holder's stored card image decoded in the page: pixel size and the colour at its centre. Null when not decodable. */
+  cardImage: CardImagePixels | null
+}
+
+interface CardImagePixels {
+  width: number
+  height: number
+  /** RGB 0-255 at the centre pixel. */
+  centre: [number, number, number]
 }
 
 /** Reads the app's IndexedDB directly (database "pti": files and persons stores). */
@@ -139,19 +171,34 @@ async function storedCards(page: Page): Promise<StoredCards> {
       deleted: f.deleted,
       blobType: f.blob instanceof Blob ? f.blob.type : '',
     }))
+    const front = files.find((f) => String(f.id) === holder?.cardFrontFileId && f.blob instanceof Blob)
+    let cardImage: CardImagePixels | null = null
+    if (front && front.blob instanceof Blob) {
+      const bitmap = await createImageBitmap(front.blob)
+      const canvas = document.createElement('canvas')
+      canvas.width = bitmap.width
+      canvas.height = bitmap.height
+      const ctx = canvas.getContext('2d')
+      if (!ctx) throw new Error('no 2d canvas to decode the stored card')
+      ctx.drawImage(bitmap, 0, 0)
+      const [r, g, b] = ctx.getImageData(Math.floor(bitmap.width / 2), Math.floor(bitmap.height / 2), 1, 1).data
+      cardImage = { width: bitmap.width, height: bitmap.height, centre: [r, g, b] }
+      bitmap.close()
+    }
     return {
       cardFrontFileId: typeof holder?.cardFrontFileId === 'string' ? holder.cardFrontFileId : null,
       cardFiles: rows
         .filter((r) => r.kind === 'card-front' && r.deleted === 0)
         .map((r) => ({ id: r.id, mime: r.mime, blobType: r.blobType })),
       pdfRows: rows.filter((r) => r.mime === 'application/pdf' || r.blobType === 'application/pdf').length,
+      cardImage,
     }
   })
 }
 
 test('card-scan.pdf.one-page: a one-page PDF is stored as one JPEG card, with no dialog and no PDF stored', async ({ page }) => {
   await openHolderEdit(page)
-  await page.getByTestId('card-scan-pick').setInputFiles(pdfUpload('card-one.pdf', await makePdf(1)))
+  await page.getByTestId('card-scan-pick').setInputFiles(pdfUpload('card-one.pdf', await makeLargePdf()))
 
   await expect(thumbnail(page)).toBeVisible()
   await expect(chooser(page)).toHaveCount(0)
@@ -162,11 +209,17 @@ test('card-scan.pdf.one-page: a one-page PDF is stored as one JPEG card, with no
   expect(stored.cardFiles[0].blobType).toBe('image/jpeg')
   expect(stored.cardFrontFileId).toBe(stored.cardFiles[0].id)
   expect(stored.pdfRows).toBe(0)
+
+  const image = stored.cardImage
+  if (image === null) throw new Error('the stored card is not a decodable image')
+  // The 2400 pt source is scaled down to the card limit: the longest edge is at most 2000 px (and exactly 2000 here).
+  expect(Math.max(image.width, image.height)).toBeLessThanOrEqual(2000)
+  expect(Math.max(image.width, image.height)).toBe(2000)
 })
 
 test('card-scan.pdf.pages: a three-page PDF opens the chooser at "Trang 1 / 3"; the chosen page is stored as the one JPEG', async ({ page }) => {
   await openHolderEdit(page)
-  await page.getByTestId('card-scan-pick').setInputFiles(pdfUpload('card-three.pdf', await makePdf(3)))
+  await page.getByTestId('card-scan-pick').setInputFiles(pdfUpload('card-three.pdf', await makeDistinctPdf()))
 
   const dialog = chooser(page)
   await expect(dialog).toBeVisible()
@@ -187,6 +240,14 @@ test('card-scan.pdf.pages: a three-page PDF opens the chooser at "Trang 1 / 3"; 
   expect(stored.cardFiles[0].blobType).toBe('image/jpeg')
   expect(stored.cardFrontFileId).toBe(stored.cardFiles[0].id)
   expect(stored.pdfRows).toBe(0)
+
+  // Page 2 is the green 400 x 300 pt page: 2000 x 1500 px, centre green. Page 1 (red, 2000 x 1259) and page 3 (blue, 1200 x 2000) fail here.
+  const image = stored.cardImage
+  if (image === null) throw new Error('the stored card is not a decodable image')
+  expect({ width: image.width, height: image.height }).toEqual({ width: 2000, height: 1500 })
+  expect(image.centre[0]).toBeLessThan(80)
+  expect(image.centre[1]).toBeGreaterThan(180)
+  expect(image.centre[2]).toBeLessThan(80)
 })
 
 test('card-scan.pdf.refused: encrypted, damaged and over-20-MB PDFs are refused and the previous card stays', async ({ page }) => {
@@ -227,6 +288,38 @@ test('card-scan.pdf.wallet: a card stored from a PDF is shown full screen in the
   await expect
     .poll(() => card.evaluate((el) => (el as HTMLImageElement).naturalWidth))
     .toBeGreaterThan(0)
+
+  // Full screen: the fixed container covers the viewport, the image fills the container and is letterboxed with object-contain.
+  const shown = await card.evaluate((el) => {
+    const img = el as HTMLImageElement
+    const section = img.parentElement
+    if (!section) throw new Error('the wallet image has no container')
+    const box = (r: DOMRect) => ({ x: r.x, y: r.y, width: r.width, height: r.height })
+    return {
+      viewport: { x: 0, y: 0, width: window.innerWidth, height: window.innerHeight },
+      container: box(section.getBoundingClientRect()),
+      containerPosition: getComputedStyle(section).position,
+      image: box(img.getBoundingClientRect()),
+      objectFit: getComputedStyle(img).objectFit,
+      naturalWidth: img.naturalWidth,
+      naturalHeight: img.naturalHeight,
+    }
+  })
+  expect(shown.containerPosition).toBe('fixed')
+  expect(shown.container).toEqual(expect.objectContaining({ x: 0, y: 0 }))
+  expect(Math.abs(shown.container.width - shown.viewport.width)).toBeLessThanOrEqual(1)
+  expect(Math.abs(shown.container.height - shown.viewport.height)).toBeLessThanOrEqual(1)
+  expect(Math.abs(shown.image.width - shown.viewport.width)).toBeLessThanOrEqual(1)
+  expect(Math.abs(shown.image.height - shown.viewport.height)).toBeLessThanOrEqual(1)
+  expect(shown.objectFit).toBe('contain')
+
+  // The contained picture fits inside the viewport and touches it on one axis (no cropping, no thumbnail).
+  const scale = Math.min(shown.viewport.width / shown.naturalWidth, shown.viewport.height / shown.naturalHeight)
+  const fittedW = shown.naturalWidth * scale
+  const fittedH = shown.naturalHeight * scale
+  expect(fittedW).toBeLessThanOrEqual(shown.viewport.width + 0.5)
+  expect(fittedH).toBeLessThanOrEqual(shown.viewport.height + 0.5)
+  expect(Math.min(Math.abs(fittedW - shown.viewport.width), Math.abs(fittedH - shown.viewport.height))).toBeLessThanOrEqual(1)
 })
 
 test('card-scan.pdf.layout.narrow: at 360 px the page image and its controls fit without horizontal scrolling', async ({ page }) => {
