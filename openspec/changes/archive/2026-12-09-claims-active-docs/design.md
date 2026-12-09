@@ -11,8 +11,9 @@
   Một chứng từ thuộc tối đa một hồ sơ — không có chứng từ dùng chung giữa hồ sơ; một ảnh (sha256) không nằm ở hai
   chứng từ sống (`hasLiveCopy`, `documents-repo.ts:126`). Tệp có `ownerType 'person'|'claim'|'document'`, `kind
   'card-front'|'card-back'|'document'|'bundle'` (`src/domain/types.ts:9-11`).
-- Nguồn chứng từ không hồ sơ: trang kho, "Gỡ về kho" (`detachDocuments`), `deleteDraft` (`claims-repo.ts:350`), khoảng
-  hở `addFiles` → `attachDocuments` (2 transaction, `StepCapture.tsx:71,80`), và khôi phục sao lưu.
+- Nguồn chứng từ không hồ sơ (trước change này): trang kho, "Gỡ về kho", `deleteDraft` (`claims-repo.ts`), khoảng
+  hở giữa thêm tệp và gắn vào hồ sơ (2 transaction trong `StepCapture.tsx`), và khôi phục sao lưu. Change này bỏ trang
+  kho, "Gỡ về kho" và khoảng hở (task 9.3 xóa các hàm gắn/gỡ cũ); còn lại khôi phục sao lưu → do `cleanupDocuments` xử lý.
 - **Xóa mềm không giải phóng bytes**: `softDelete`/`softDeleteFile` chỉ đặt `deleted: 1` (`documents-repo.ts:504`,
   `files-repo.ts:90`); không có xóa cứng ở đâu. Sao lưu xuất bytes của mọi tệp kể cả đã xóa (`backup.ts:83`).
 - Khôi phục sao lưu gộp theo `updatedAt` mới hơn thắng, hòa thì giữ bản trên máy (`backup.ts:166`), và xếp op outbox.
@@ -51,8 +52,8 @@
 6. **Chứng từ thuộc hồ sơ** ([0017](../../../knowledge/decisions/0017-claim-scoped-documents.md)):
    `addClaimFiles` ghi `claimId` cùng transaction; kiểm trùng trong hồ sơ; gỡ = `removeClaimDocuments` (xóa + giải
    phóng, 1 transaction, có xác nhận); `deleteDraft` xóa luôn chứng từ (Q3 giả định); bỏ kho, `DocumentEditor`,
-   `mergeDocuments`, `addPages`, `listDocuments` (Q4 giả định), `DocumentPicker`, `pickableDocuments`,
-   `attachDocuments`, `detachDocuments`. Đọc lại trang lỗi trong `ClaimPages`.
+   `mergeDocuments`, `addPages`, `listDocuments` (Q4 giả định), `DocumentPicker` và các hàm chọn/gắn/gỡ chứng từ kho
+   cũ (đã xóa ở task 9.3, không còn trong `src/`). Đọc lại trang lỗi trong `ClaimPages`.
 7. **Xóa = bia mộ (tombstone), không xóa cứng.** Một hàm nội bộ `purgeFiles(db, fileIds, t)` (files-repo): với mỗi tệp
    đặt `deleted: 1`, `blob: new Blob([])`, `bytes: 0`, `updatedAt: t`, xếp `file.delete`. Bản ghi vẫn còn (vài trăm
    byte) để: (a) khôi phục bản sao lưu cũ hơn không làm sống lại tệp — `updatedAt` của bia mộ mới hơn thắng

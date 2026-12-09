@@ -2,8 +2,10 @@
 type: Decision
 title: Chứng từ thuộc hồ sơ, tự dọn chứng từ không dùng, lưu trữ và xóa hồ sơ đã hoàn thành
 description: Mọi chứng từ nằm trong một hồ sơ; chứng từ không dùng được tự xóa theo quy tắc bảo thủ; xóa giải phóng bytes bằng bia mộ; hồ sơ paid/rejected lưu trữ hoặc xóa được.
-status: draft
+status: stable
 generated: { by: claude-opus-5-5, at: 2026-12-09T00:00:00Z }
+verified:
+  - { by: human:owner, at: 2026-12-09T00:00:00Z }
 ---
 
 # Decision

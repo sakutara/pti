@@ -45,7 +45,7 @@ okf_version: "0.2"
 * [persons](data/persons.md) - NĐBH và người thân
 * [files](data/files.md) - Ảnh và PDF dạng Blob
 * [claims](data/claims.md) - claims, claimEvents
-* [documents](data/documents.md) - Kho chứng từ và kết quả OCR
+* [documents](data/documents.md) - Chứng từ của hồ sơ và kết quả OCR
 * [Dữ liệu chung](data/static-datasets.md) - JSON trong public/data
 
 # UI

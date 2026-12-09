@@ -2,6 +2,8 @@
 
 ## 2026-12-09
 
+- archive: change claims-active-docs (39/39 task, code ở edf0b52) gộp vào openspec/specs (account +2 ~1, app-shell ~1, claim-tracking +4 ~1, claims +3 ~4, document-library +8 ~1 -3, document-ocr ~1, public-pages +1), chuyển sang openspec/changes/archive/2026-12-09-claims-active-docs; bỏ requirement Documents layout / Organise documents / Delete documents (kho chứng từ); sửa tên hàm đã xóa trong design; 0017 → stable (chủ dự án duyệt 2026-12-09, cùng bản quyền riêng tư task 10.1 và các câu chữ dev đề xuất); cập nhật roadmap, data/documents, domain/claim-documents, ui/icons (documents, merge không còn dùng)
+
 - archive: change claim-status-reapply (20/20 task, code ở 860e886) gộp vào openspec/specs (claim-submission +2 ~1, claim-tracking +3 ~2), chuyển sang openspec/changes/archive/2026-12-09-claim-status-reapply; design Decision 5 ghi thêm trigger ở documents-repo (task 2.7), Decision 7 không hộp xác nhận "Sửa và nộp lại" (chủ dự án 2026-12-08); cập nhật domain/claim, data/claims (supplementText), roadmap (nợ còn mở: nhãn "hai tệp PDF" khi bổ sung chỉ văn bản, thông báo lỗi bất ngờ, khe test hoàn tác)
 
 ## 2026-12-08

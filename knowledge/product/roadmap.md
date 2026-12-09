@@ -25,6 +25,9 @@ Thứ tự archive phải đúng như bảng: `add-claim-filing` sửa (MODIFIED
 |---|---|---|
 | `scan-first-claims` | hồ sơ 3 bước Chụp → Đọc → Kiểm tra & gửi | 2026-12-08 |
 | `claim-status-reapply` | sửa kết quả ghi nhầm, bổ sung bằng văn bản, nộp lại hồ sơ bị từ chối | 2026-12-09 |
+| `claims-active-docs` | nhóm trạng thái mặc định "đang xử lý", duyệt toàn bộ không gõ số, chứng từ thuộc hồ sơ (bỏ kho), trình xem chứng từ, tự dọn chứng từ không dùng, lưu trữ và xóa hồ sơ đã hoàn thành, ảnh thẻ từ PDF ([0017](/decisions/0017-claim-scoped-documents.md)) | 2026-12-09 |
+
+Chưa làm (non-goal của `claims-active-docs`): khôi phục sau lưu trữ/xóa, lưu trữ tự động.
 
 ## Nợ còn mở (claim-status-reapply)
 

@@ -19,7 +19,7 @@ checklist bổ sung từ hướng dẫn chứng từ PTI tháng 8/2025[^pti-guid
 `public/data/claim-requirements.json`.
 
 Giấy yêu cầu bồi thường do app điền sẵn theo [mẫu](/domain/claim-form.md). Ảnh và hóa đơn điện tử PDF được quản lý trong
-[kho chứng từ](/data/documents.md).
+từng hồ sơ ([chứng từ](/data/documents.md), [0017](/decisions/0017-claim-scoped-documents.md)).
 
 # Theo loại claim
 

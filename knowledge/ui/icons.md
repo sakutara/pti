@@ -36,11 +36,11 @@ generated: { by: claude-opus-5-5, at: 2026-11-26T01:25:41Z }
 | phone | gọi số điện thoại | ống nghe | FacilityDetail |
 | map-pin | mở bản đồ | ghim bản đồ | FacilityDetail |
 | ban | xem cơ sở loại trừ | vòng tròn gạch chéo | FacilitiesPage |
-| documents | mở kho chứng từ | chồng hóa đơn | Trang chủ |
-| page-add | thêm trang | tờ giấy + dấu cộng | DocumentEditor |
-| merge | ghép chứng từ | hai tờ nhập một | DocumentsPage |
-| check | xác nhận số tiền | dấu tích | DocumentEditor |
-| ocr-run | đọc lại | khung quét | DocumentEditor |
+| documents | (không dùng từ claims-active-docs: bỏ kho chứng từ) | chồng hóa đơn | — |
+| page-add | thêm chứng từ | tờ giấy + dấu cộng | StepReview |
+| merge | (không dùng từ claims-active-docs: bỏ ghép chứng từ) | hai tờ nhập một | — |
+| check | xác nhận | dấu tích | StepInvoices, PdfPagePicker, SendSteps, OriginalsStep, InvoiceGuide |
+| ocr-run | đọc lại | khung quét | CardScan, StepCheck, ClaimPages, ClaimWizard |
 | model-download | tải bộ đọc chữ | mũi tên xuống vào chip | OcrModelBanner |
 | claim-add | tạo hồ sơ mới; bổ sung / sửa và nộp lại | tờ giấy + dấu cộng | ClaimsPage, Trang chủ, chi tiết claim |
 | receipt | hướng dẫn xuất hóa đơn | hóa đơn mép răng cưa | Trang chủ, StepDocuments |
