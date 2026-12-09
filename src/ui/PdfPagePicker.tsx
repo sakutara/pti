@@ -91,7 +91,7 @@ export function PdfPagePicker({ file, pages, opener, onPick, onCancel }: PdfPage
         e.preventDefault()
         finish(() => onCancelRef.current())
       }}
-      class="m-0 h-dvh max-h-none w-full max-w-none bg-surface p-0 text-ink inset-0 md:inset-auto md:m-auto md:h-auto md:max-h-[90dvh] md:w-[calc(100%-4rem)] md:max-w-3xl md:rounded-xl backdrop:bg-black/60"
+      class="m-0 h-dvh max-h-none w-full max-w-none bg-surface p-0 text-ink inset-0 md:m-auto md:h-[min(90dvh,48rem)] md:max-h-[90dvh] md:w-[calc(100%-4rem)] md:max-w-3xl md:rounded-xl backdrop:bg-black/60"
     >
       <div class="flex h-full flex-col pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)] md:h-[min(90dvh,48rem)]">
         <header class="flex items-start gap-2 border-b border-surface-2 px-gutter py-2">
