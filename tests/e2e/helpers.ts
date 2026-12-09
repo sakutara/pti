@@ -1,4 +1,4 @@
-import { expect, type Page } from '@playwright/test'
+import { expect, type Locator, type Page } from '@playwright/test'
 import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 
@@ -119,6 +119,17 @@ export async function openNewClaim(page: Page) {
 export async function captureReceipt(page: Page) {
   await page.locator('[data-testid="claim-pick"]').setInputFiles(RECEIPT)
   await expect(page).toHaveURL(/#\/claims\/[^/]+\/edit$/)
+}
+
+/** Adds a file as the first page of a new claim (the pick input of the capture step); the route moves to the edit page. */
+export async function captureFile(page: Page, file: { name: string; mimeType: string; buffer: Buffer }) {
+  await page.locator('[data-testid="claim-pick"]').setInputFiles(file)
+  await expect(page).toHaveURL(/#\/claims\/[^/]+\/edit$/)
+}
+
+/** Adds files as invoices on the check step, through the multi-file pick input of the invoices section. */
+export async function addInvoices(page: Page, files: Parameters<Locator['setInputFiles']>[0]) {
+  await page.locator('section[aria-labelledby="claim-step-invoices"] input[type="file"][multiple]').setInputFiles(files)
 }
 
 export const noShot = async (_name: string) => {}
