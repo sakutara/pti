@@ -233,7 +233,7 @@ Quy ước chung cho mọi task:
 
 ## 9. Bỏ kho và xuất hóa đơn cấp người
 
-- [ ] 9.1 Bỏ route, lối tắt; dòng đếm Trang chủ không bôi chọn
+- [x] 9.1 Bỏ route, lối tắt; dòng đếm Trang chủ không bôi chọn
   - Scenarios: document-library.add.no-page, claims.invoice.not-on-home, claims.invoice.old-route, app-shell.home.shortcuts, app-shell.home.summary, app-shell.home.no-account, claims.status-text.list
   - Files: src/routes.tsx, src/router.ts, src/pages/HomePage.tsx, tests/unit/home.test.tsx, tests/unit/router.test.ts, tests/e2e/documents.spec.ts
   - Test: npx vitest run tests/unit/home.test.tsx tests/unit/router.test.ts && npx playwright test tests/e2e/shell.spec.ts tests/e2e/documents.spec.ts --trace off
