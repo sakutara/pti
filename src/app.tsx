@@ -71,7 +71,7 @@ export function App() {
       {updateAvailable.value && (
         <div role="alert" class="fixed inset-x-gutter bottom-20 z-20 flex items-center justify-between rounded-xl bg-ink p-2 pl-4 text-surface lg:bottom-6 lg:left-auto lg:w-96">
           <span class="text-fluid-sm">{t('pwa.updateAvailable')}</span>
-          <IconButton icon="reload" label={t('pwa.reload')} class="text-accent hover:bg-transparent" onClick={() => applyUpdate()} />
+          <IconButton icon="reload" label={t('pwa.reload')} class="text-surface! hover:bg-transparent" onClick={() => applyUpdate()} />
         </div>
       )}
     </>
