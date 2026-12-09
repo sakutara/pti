@@ -319,7 +319,7 @@ Quy ước chung cho mọi task:
   - UI: W3, W4
   - Done when: xanh ở 360 px và 1280 px
 
-- [ ] 12.3 E2E lưu trữ và xóa hồ sơ
+- [x] 12.3 E2E lưu trữ và xóa hồ sơ
   - Scenarios: claim-tracking.archive.run, claim-tracking.archive.detail, claim-tracking.archive.layout.narrow, claim-tracking.archive.layout.wide, claim-tracking.delete-completed.run
   - Files: tests/e2e/claim-archive.spec.ts
   - Test: npx playwright test tests/e2e/claim-archive.spec.ts --trace off
