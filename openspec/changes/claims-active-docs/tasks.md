@@ -311,7 +311,7 @@ Quy ước chung cho mọi task:
   - UI: W1, W2, W5
   - Done when: xanh ở cả hai project; `user-select` đọc từ computed style
 
-- [ ] 12.2 E2E trình xem và gỡ chứng từ
+- [x] 12.2 E2E trình xem và gỡ chứng từ
   - Scenarios: document-library.view.submitted, document-library.view.pages, document-library.view.close, document-library.view.offline, document-library.view.layout.narrow, document-library.view.layout.wide, document-library.remove.confirm
   - Files: tests/e2e/claim-documents.spec.ts
   - Test: npx playwright test tests/e2e/claim-documents.spec.ts --trace off
