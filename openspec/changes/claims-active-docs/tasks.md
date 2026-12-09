@@ -285,7 +285,7 @@ Quy ước chung cho mọi task:
   - UI: —
   - Done when: đúng contract (JPEG ≤ 2000 px, `CARD_PDF_MAX_BYTES`); mật khẩu, hỏng, quá lớn bị từ chối phân biệt được
 
-- [ ] 11.2 `PdfPagePicker`
+- [x] 11.2 `PdfPagePicker`
   - Scenarios: card-scan.pdf.pages, card-scan.pdf.cancel, card-scan.pdf.a11y
   - Files: src/ui/PdfPagePicker.tsx, tests/unit/pdf-page-picker.test.tsx
   - Test: npx vitest run tests/unit/pdf-page-picker.test.tsx && npx tsc -b
