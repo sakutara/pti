@@ -156,3 +156,30 @@ describe('account.card.a11y', () => {
     expect(screen.getByRole('button', { name: 'Tiếp' })).toBeDisabled()
   })
 })
+
+describe('card-scan.pdf.wallet', () => {
+  it('card-scan.pdf.wallet: a card stored from a PDF (a JPEG) is shown full screen like a photo card while offline', async () => {
+    const created = await createAccount(db, holderInput(), TODAY)
+    if (!created.ok) throw new Error('seed holder invalid')
+    // CardScan hands the PDF page over as a JPEG and PersonEdit stores that file as card-front.
+    const pdfPageJpeg = new NodeBlob([new Uint8Array([0xff, 0xd8, 0xff, 0xd9])], { type: 'image/jpeg' }) as unknown as Blob
+    await saveImage(db, { type: 'person', id: created.holder.id }, 'card-front', pdfPageJpeg, { downscale: fakeDownscale })
+    accountState.value = { status: 'ready', account: created.account }
+    setOnline(false)
+    const originalFetch = globalThis.fetch
+    const fetchSpy = vi.fn()
+    globalThis.fetch = fetchSpy as unknown as typeof fetch
+    try {
+      render(<CardWallet today={TODAY} />)
+
+      const img = await screen.findByRole('img', { name: /Nguyen Van A/ })
+      expect(img).toHaveAttribute('src', 'blob:x')
+      expect(vi.mocked(URL.createObjectURL).mock.calls.at(-1)?.[0]).toMatchObject({ type: 'image/jpeg' })
+      expect(img.closest('section')).toHaveClass('fixed', 'inset-0')
+      expect(img).toHaveClass('absolute', 'inset-0', 'size-full', 'object-contain')
+      expect(fetchSpy).not.toHaveBeenCalled()
+    } finally {
+      globalThis.fetch = originalFetch
+    }
+  })
+})
