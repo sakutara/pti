@@ -4,6 +4,9 @@ import { enqueue } from '../../src/sync/outbox'
 import { createSyncEngine } from '../../src/sync/sync-engine'
 import type { SyncAdapter } from '../../src/sync/adapters'
 import { setOnline } from '../setup'
+import { createAccount } from '../../src/data/account-repo'
+import { saveImage } from '../../src/data/files-repo'
+import { Blob as NodeBlob } from 'node:buffer'
 
 let db: AppDB
 beforeEach(async () => {
@@ -53,5 +56,39 @@ describe('sync.outbox', () => {
     now.mockRestore()
     const ids = (await db.outbox.orderBy('createdAt').toArray()).map((o) => o.entityId)
     expect(ids).toEqual(Array.from({ length: 20 }, (_, i) => `n${i + 1}`))
+  })
+})
+
+describe('card-scan.pdf.resync', () => {
+  it('card-scan.pdf.resync: a PDF card stored offline has its ops flushed when back online and the outbox is empty', async () => {
+    setOnline(false)
+    const created = await createAccount(db, {
+      role: 'holder', relation: 'self', memberType: 'employee', fullName: 'Nguyen Van A', dateOfBirth: '1990-01-01',
+      idNumber: null, phone: null, email: null, address: null, employeeCode: null, jobTitle: null, tier: 1,
+      policyholderName: null, contractCode: null, cardNumber: 'PTI-123456', cardValidFrom: '2026-01-01',
+      cardValidTo: '2027-12-31', bank: null,
+    }, '2026-11-26')
+    if (!created.ok) throw new Error('seed holder invalid')
+    // The PDF page arrives from CardScan as a JPEG and is stored offline as the holder's card front.
+    const jpeg = new NodeBlob([new Uint8Array([0xff, 0xd8, 0xff, 0xd9])], { type: 'image/jpeg' }) as unknown as Blob
+    const stored = await saveImage(db, { type: 'person', id: created.holder.id }, 'card-front', jpeg, {
+      downscale: async (f) => ({ blob: f, width: 2000, height: 1500 }),
+    })
+    expect((await db.outbox.toArray()).filter((o) => o.type === 'file.upsert')).toHaveLength(1)
+
+    const pushed: { type: string; entityId: string }[] = []
+    const adapter: SyncAdapter = {
+      name: 'fake',
+      push: async (ops) => {
+        pushed.push(...ops.map((o) => ({ type: o.type, entityId: o.entityId })))
+        return { ok: ops.map((o) => o.id), failed: [] }
+      },
+    }
+    const engine = createSyncEngine(db, adapter)
+    engine.start()
+    setOnline(true)
+    await vi.waitFor(async () => expect(await db.outbox.count()).toBe(0))
+    expect(pushed).toContainEqual({ type: 'file.upsert', entityId: stored.id })
+    engine.stop()
   })
 })

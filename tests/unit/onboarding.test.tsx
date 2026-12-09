@@ -4,6 +4,20 @@ import { db } from '../../src/db/db'
 import { Onboarding } from '../../src/pages/Onboarding'
 import { t } from '../../src/i18n'
 
+vi.mock('../../src/lib/pdf-read', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../src/lib/pdf-read')>()),
+  pdfPageCount: vi.fn(async () => 1),
+  readPdfPage: vi.fn(async () => ({ pages: 1, encrypted: false, textLines: [] })),
+  renderPage: vi.fn(async () => new Blob([new Uint8Array([0xff, 0xd8, 0xff, 0xd9])], { type: 'image/jpeg' })),
+}))
+// jsdom cannot decode images: the stored card keeps its JPEG bytes (the downscale is browser-only).
+vi.mock('../../src/lib/image', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../src/lib/image')>()),
+  downscaleImage: vi.fn(async (blob: Blob) => ({ blob, width: 10, height: 10 })),
+}))
+URL.createObjectURL = vi.fn(() => 'blob:x')
+URL.revokeObjectURL = vi.fn()
+
 const TODAY = '2026-11-26'
 const persistMock = vi.fn(async () => true)
 
@@ -21,7 +35,7 @@ function setStandalone(standalone: boolean) {
 }
 
 beforeEach(async () => {
-  await Promise.all([db.account.clear(), db.persons.clear(), db.outbox.clear(), db.settings.clear()])
+  await Promise.all([db.account.clear(), db.persons.clear(), db.files.clear(), db.outbox.clear(), db.settings.clear()])
   location.hash = ''
   persistMock.mockClear()
   Object.defineProperty(navigator, 'storage', { configurable: true, value: { persist: persistMock } })
@@ -132,5 +146,58 @@ describe('account.onboarding', () => {
     await waitFor(() => expect(location.hash).toBe('#/'))
     expect(persistMock).toHaveBeenCalledTimes(1)
     expect((await db.settings.get('persisted'))?.value).toBe(true)
+  })
+})
+
+function pickPdf(container: HTMLElement) {
+  const input = container.querySelector('[data-testid="card-scan-pick"]') as HTMLInputElement
+  const pdf = new File(['%PDF-1.4'], 'e-card.pdf', { type: 'application/pdf' })
+  Object.defineProperty(input, 'files', { value: [pdf], configurable: true })
+  fireEvent.change(input)
+  return pdf
+}
+
+describe('card-scan.pdf (onboarding)', () => {
+  it('card-scan.pdf.one-page: the JPEG of the PDF card is stored after the person is created, never the PDF', async () => {
+    setStandalone(true)
+    const { container } = render(<Onboarding today={TODAY} />)
+    pickPdf(container)
+    await screen.findByText(/Tự điền từ ảnh thẻ cần bộ đọc chữ/)
+    fillHolder()
+    expect(await db.files.count()).toBe(0)
+
+    submit()
+
+    await waitFor(() => expect(location.hash).toBe('#/'))
+    const persons = await db.persons.toArray()
+    const files = await db.files.toArray()
+    expect(files).toHaveLength(1)
+    expect(files[0]).toMatchObject({ kind: 'card-front', mime: 'image/jpeg', ownerId: persons[0].id })
+    expect(files.some((f) => f.mime === 'application/pdf')).toBe(false)
+    expect(persons[0].cardFrontFileId).toBe(files[0].id)
+  })
+
+  it('card-scan.pdf.offline: a PDF card is stored and its file and person ops are queued without a network', async () => {
+    setStandalone(true)
+    Object.defineProperty(navigator, 'onLine', { configurable: true, value: false })
+    const fetchMock = vi.fn(async () => {
+      throw new TypeError('Failed to fetch')
+    })
+    vi.stubGlobal('fetch', fetchMock)
+    const { container } = render(<Onboarding today={TODAY} />)
+    pickPdf(container)
+    await screen.findByText(/Tự điền từ ảnh thẻ cần bộ đọc chữ/)
+    fillHolder()
+
+    submit()
+
+    await waitFor(() => expect(location.hash).toBe('#/'))
+    expect(fetchMock).not.toHaveBeenCalled()
+    const ops = await db.outbox.toArray()
+    expect(ops.map((o) => o.type)).toEqual(expect.arrayContaining(['file.upsert', 'person.upsert']))
+    const upsert = ops.find((o) => o.type === 'file.upsert')
+    expect(upsert?.payload).toMatchObject({ kind: 'card-front', mime: 'image/jpeg' })
+    vi.unstubAllGlobals()
+    Object.defineProperty(navigator, 'onLine', { configurable: true, value: true })
   })
 })
