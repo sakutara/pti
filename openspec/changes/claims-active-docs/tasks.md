@@ -293,7 +293,7 @@ Quy ước chung cho mọi task:
   - UI: W7, W7a
   - Done when: đúng props contract; trang 1 trước, focus "Dùng trang này", Esc = Hủy, trả focus cho `opener`
 
-- [ ] 11.3 `CardScan` nhận PDF
+- [x] 11.3 `CardScan` nhận PDF
   - Scenarios: card-scan.front-only, card-scan.pick-accepts-pdf, card-scan.pdf.one-page, card-scan.pdf.pages, card-scan.pdf.cancel, card-scan.pdf.refused, card-scan.pdf.offline, card-scan.pdf.resync, card-scan.pdf.wallet, card-scan.pdf.text-layer, card-scan.pdf.scanned, card-scan.pdf.scanned-no-model
   - Files: src/ui/CardScan.tsx, tests/unit/card-scan.test.tsx, tests/unit/onboarding.test.tsx
   - Test: npx vitest run tests/unit/card-scan.test.tsx tests/unit/onboarding.test.tsx tests/unit/card-wallet.test.tsx && npx playwright test tests/e2e/account.spec.ts --trace off
