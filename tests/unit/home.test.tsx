@@ -133,6 +133,40 @@ describe('app-shell.home', () => {
     expect(await screen.findByText('1 hồ sơ quá hạn phản hồi')).toBeInTheDocument()
   })
 
+  it('app-shell.home.shortcuts: the shortcuts are Thẻ bảo hiểm, Tạo hồ sơ and Quyền lợi only', async () => {
+    await seedHolder()
+    render(<HomePage today={TODAY} />)
+
+    expect(await screen.findByRole('link', { name: 'Thẻ bảo hiểm' })).toHaveAttribute('href', '#/wallet')
+    expect(screen.getByRole('link', { name: 'Tạo hồ sơ' })).toHaveAttribute('href', '#/claims/new')
+    expect(screen.getByRole('link', { name: 'Quyền lợi' })).toHaveAttribute('href', '#/benefits')
+    expect(screen.getAllByRole('link')).toHaveLength(3)
+  })
+
+  it('claims.invoice.not-on-home: there is no Xuất hóa đơn or Chứng từ shortcut', async () => {
+    await seedHolder()
+    render(<HomePage today={TODAY} />)
+
+    expect(await screen.findByRole('link', { name: 'Thẻ bảo hiểm' })).toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: 'Xuất hóa đơn' })).toBeNull()
+    expect(screen.queryByRole('link', { name: 'Chứng từ' })).toBeNull()
+    expect(screen.queryByText('Xuất hóa đơn')).toBeNull()
+    expect(screen.queryByText('Chứng từ')).toBeNull()
+  })
+
+  it('claims.status-text.list: the tier and claim count lines are select-none, the holder name stays selectable', async () => {
+    const holderId = await seedHolder()
+    await db.claims.put(claimOf(holderId, { status: 'submitted', submittedAt: new Date(2026, 10, 25, 12).getTime() }))
+    render(<HomePage today={TODAY} />)
+
+    const tier = await screen.findByText('Hạng 2')
+    const count = await screen.findByText('1 hồ sơ đang xử lý')
+    const name = screen.getByRole('heading', { level: 2, name: 'Nguyễn Văn A' })
+    expect(tier.className).toContain('select-none')
+    expect(count.className).toContain('select-none')
+    expect(name.className).not.toContain('select-none')
+  })
+
   it('app-shell.home.overdue: shows no overdue line when no claim is overdue', async () => {
     const holderId = await seedHolder()
     await db.claims.put(claimOf(holderId, { status: 'submitted', submittedAt: new Date(2026, 10, 25, 12).getTime() }))

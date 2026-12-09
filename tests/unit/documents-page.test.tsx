@@ -9,7 +9,6 @@ import { db, newId, now } from '../../src/db/db'
 import type { DocumentRecord } from '../../src/domain/document-types'
 import type { PersonInput } from '../../src/domain/types'
 import { DocumentsPage } from '../../src/pages/DocumentsPage'
-import { HomePage } from '../../src/pages/HomePage'
 import { route, type Route } from '../../src/router'
 
 // fake-indexeddb keeps Node's native Blob intact but drops jsdom Blob bytes (same as documents-repo.test.ts).
@@ -188,10 +187,6 @@ describe('document-library.add: adding photos from the documents page', () => {
     expect(screen.queryByRole('combobox', { name: 'Loại chứng từ' })).not.toBeInTheDocument()
   })
 
-  it('document-library.add.capture: Trang chủ has a Chứng từ link to the documents page', async () => {
-    render(<HomePage />)
-    expect(await screen.findByRole('link', { name: 'Chứng từ' })).toHaveAttribute('href', '#/documents')
-  })
 })
 
 describe('document-library.edit: filtering and merging on the documents page', () => {

@@ -17,9 +17,6 @@ export const KNOWN_PATTERNS = [
   '/account/person/:id',
   '/wallet/:personId?',
   '/benefits/:personId?',
-  '/documents',
-  '/documents/:id',
-  '/invoice-guide/:personId?',
   // Order matters: matchRoute takes the first match, so /claims/new must come before /claims/:id.
   '/claims/new',
   '/claims/:id/edit',
