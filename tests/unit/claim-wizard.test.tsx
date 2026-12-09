@@ -758,41 +758,61 @@ describe('claims.invoices: invoices step totals and actions', () => {
     expect(await screen.findByText('300.000 đ', { selector: '[data-total]' })).toBeInTheDocument()
   })
 
-  it('claims.invoices.remove: removing the 450000 invoice drops the total to 300.000 đ and returns it to the library', async () => {
+  it('claims.invoices.remove: "Xóa hóa đơn" asks first and writes nothing until "Xóa", then the invoice is deleted and the total drops', async () => {
     const claim = await openInvoices()
     await seedDoc({ claimId: claim.id, amount: 300000, amountConfirmed: true, amountSource: 'manual' })
     const removable = await seedDoc({ claimId: claim.id, amount: 450000, amountConfirmed: true, amountSource: 'manual' })
     await db.claims.update(claim.id, { totalClaimed: 750000 })
 
     const row = (await screen.findByText('450.000 đ')).closest('li') as HTMLElement
-    fireEvent.click(within(row).getByRole('button', { name: 'Gỡ về kho' }))
+    fireEvent.click(within(row).getByRole('button', { name: 'Xóa hóa đơn' }))
+    expect(within(row).getByRole('group', { name: 'Xóa hóa đơn' })).toBeInTheDocument()
+    expect((await db.documents.get(removable.id))?.deleted).not.toBe(1)
 
+    fireEvent.click(within(row).getByRole('button', { name: 'Xóa' }))
     await waitFor(async () => {
-      expect((await db.documents.get(removable.id))?.claimId).toBeNull()
+      expect((await db.documents.get(removable.id))?.deleted).toBe(1)
       expect((await db.claims.get(claim.id))?.totalClaimed).toBe(300000)
     })
     expect(await screen.findByText('300.000 đ', { selector: '[data-total]' })).toBeInTheDocument()
   })
 
-  it('claims.invoices.pick: a library invoice is added to the claim and the total follows, other claims are not offered', async () => {
+  it('claims.invoices.remove: "Hủy" keeps the invoice and writes nothing', async () => {
+    const claim = await openInvoices()
+    const invoice = await seedDoc({ claimId: claim.id, amount: 450000, amountConfirmed: true, amountSource: 'manual' })
+
+    const row = (await screen.findByText('450.000 đ')).closest('li') as HTMLElement
+    fireEvent.click(within(row).getByRole('button', { name: 'Xóa hóa đơn' }))
+    fireEvent.click(within(row).getByRole('button', { name: 'Hủy' }))
+
+    expect(within(row).getByRole('button', { name: 'Xóa hóa đơn' })).toBeInTheDocument()
+    expect((await db.documents.get(invoice.id))?.deleted).not.toBe(1)
+  })
+
+  it('claims.invoices.pick: no control offers existing documents, and another claim\'s or a loose invoice is never listed', async () => {
     const claim = await openInvoices()
     await seedDoc({ claimId: claim.id, amount: 300000, amountConfirmed: true, amountSource: 'manual' })
-    await db.claims.update(claim.id, { totalClaimed: 300000 })
     const other = await seedClaim({ type: 'dental' })
     await seedDoc({ claimId: other.id, amount: 999000, amountConfirmed: true, amountSource: 'manual' })
-    const library = await seedDoc({ claimId: null, amount: 120000, amountConfirmed: true, amountSource: 'manual' })
+    await seedDoc({ claimId: null, amount: 120000, amountConfirmed: true, amountSource: 'manual' })
 
-    const invoices = document.getElementById('claim-section-invoices') as HTMLElement
-    fireEvent.click(within(invoices).getByRole('button', { name: 'Chọn từ kho' }))
-    expect(await screen.findByRole('button', { name: /120\.000 đ/ })).toBeInTheDocument()
+    expect(await screen.findByText('300.000 đ')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Chọn từ kho' })).toBeNull()
     expect(screen.queryByText('999.000 đ')).toBeNull()
-    fireEvent.click(screen.getByRole('button', { name: /120\.000 đ/ }))
-    fireEvent.click(button('Thêm vào hồ sơ'))
+    expect(screen.queryByText('120.000 đ')).toBeNull()
+  })
+
+  it('claims.invoices.pick: a photo picked in the invoices step is added to this claim as an invoice', async () => {
+    const claim = await openInvoices()
+    const invoices = document.getElementById('claim-section-invoices') as HTMLElement
+    const pick = invoices.querySelector('input[type="file"]:not([capture])') as HTMLInputElement
+    fireEvent.change(pick, { target: { files: [pickedFile('hoadon.jpg')] } })
 
     await waitFor(async () => {
-      expect((await db.documents.get(library.id))?.claimId).toBe(claim.id)
+      const docs = (await db.documents.toArray()).filter((d) => d.claimId === claim.id)
+      expect(docs).toHaveLength(1)
+      expect(docs[0]).toMatchObject({ category: 'invoice', personId: claim.personId })
     })
-    expect(await screen.findByText('420.000 đ', { selector: '[data-total]' })).toBeInTheDocument()
   })
 
   it('claims.invoices.total: editing a confirmed amount updates the total live', async () => {
