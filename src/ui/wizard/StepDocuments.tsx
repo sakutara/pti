@@ -1,5 +1,5 @@
 import { useState } from 'preact/hooks'
-import { detachDocuments, listClaimDocuments } from '../../data/claims-repo'
+import { listClaimDocuments, removeClaimDocuments } from '../../data/claims-repo'
 import { db } from '../../db/db'
 import { applicableRequirements, missingRequired } from '../../domain/requirements'
 import type { Claim } from '../../domain/claim-types'
@@ -7,6 +7,7 @@ import type { DocumentRecord } from '../../domain/document-types'
 import type { ClaimRequirements, Requirement } from '../../domain/requirements-schema'
 import type { Person } from '../../domain/types'
 import { t } from '../../i18n'
+import { ConfirmRemove } from '../ConfirmRemove'
 import { documentName, useLive } from '../DocumentCard'
 import { IconButton } from '../IconButton'
 import { InvoiceGuide } from '../InvoiceGuide'
@@ -72,11 +73,12 @@ export function StepDocuments({
     )
   }
 
-  async function detachOther(doc: DocumentRecord) {
+  /** Runs after "Xóa" only: the document and its files are deleted. */
+  async function removeOther(doc: DocumentRecord) {
     setBusy(true)
     try {
       await onBeforeEdit()
-      await detachDocuments(db, claim.id, [doc.id])
+      await removeClaimDocuments(db, claim.id, [doc.id])
     } finally {
       setBusy(false)
     }
@@ -134,12 +136,11 @@ export function StepDocuments({
               <li key={doc.id} class="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-surface-2 p-2">
                 <span class="text-fluid-sm text-ink">{documentName(doc)}</span>
                 {!readOnly && (
-                  <IconButton
-                    icon="photo-remove"
-                    label={t('claim.invoices.remove')}
-                    showLabel
-                    disabled={busy}
-                    onClick={() => void detachOther(doc)}
+                  <ConfirmRemove
+                    label={t('claim.docs.remove', { name: documentName(doc) })}
+                    question={t('claim.req.removeConfirm')}
+                    busy={busy}
+                    onConfirm={() => removeOther(doc)}
                   />
                 )}
               </li>
