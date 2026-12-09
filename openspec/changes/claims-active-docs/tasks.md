@@ -121,7 +121,7 @@ Quy ước chung cho mọi task:
   - UI: W6
   - Done when: `main.tsx` gọi dọn lúc idle sau `createSyncEngine().start()`; sau `importBackup` thành công gọi dọn; lỗi dọn không làm khôi phục báo lỗi; `BackupSection` export `requestBackupFocus()` để cuộn tới phần Sao lưu khi mở
 
-- [ ] 5.4 Hộp báo dọn ở Trang chủ
+- [x] 5.4 Hộp báo dọn ở Trang chủ
   - Scenarios: document-library.cleanup.notice-first, document-library.cleanup.notice-consent, document-library.cleanup.notice-backup
   - Files: src/ui/CleanupNotice.tsx, src/pages/HomePage.tsx, tests/unit/cleanup-notice.test.tsx
   - Test: npx vitest run tests/unit/cleanup-notice.test.tsx tests/unit/home.test.tsx && npx playwright test tests/e2e/shell.spec.ts --trace off
