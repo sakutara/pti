@@ -1,6 +1,7 @@
 import { test, expect, type BrowserContext, type Locator, type Page, type Request } from '@playwright/test'
 import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
+import { addInvoices, captureFile, firstPageAsInvoice, openNewClaim, startClaim } from './helpers'
 
 /** The synthetic receipt as an upload (a buffer, so it can be mixed with generated files in one pick). */
 const RECEIPT = {
@@ -47,12 +48,6 @@ async function addFiles(page: Page, files: Parameters<Locator['setInputFiles']>[
 }
 
 const list = (page: Page) => page.getByRole('list', { name: 'Danh sách chứng từ' })
-
-/** Opens the newest card once the list holds `count` documents (the live list lags the pick by a moment). */
-async function openNewest(page: Page, count: number) {
-  await expect(list(page).getByRole('listitem')).toHaveCount(count)
-  await list(page).getByRole('listitem').first().getByRole('button').click()
-}
 
 /** Box of a locator, failing the test if it is not rendered. */
 async function boxOf(locator: Locator) {
@@ -139,18 +134,33 @@ test.describe('document-library.layout: documents page layout', () => {
     await expectNoHorizontalScroll(page)
   })
 
+})
+
+/** The invoice row of the check step: its thumbnail, amount field and the proposed amount. */
+const invoiceRows = (page: Page) => page.locator('section[aria-labelledby="claim-step-invoices"] li')
+const CONFIRM_PROPOSED = `Xác nhận ${PROPOSED}`
+
+/** Waits until the reading step is left for the check step (the type section), skipping the reading if it is still open. */
+async function leaveReadingStep(page: Page) {
+  const typeSection = page.locator('#claim-section-type')
+  const skip = page.getByRole('button', { name: 'Bỏ qua, tự điền', exact: true })
+  await expect(typeSection.or(skip)).toBeVisible({ timeout: 300_000 })
+  if (await skip.isVisible()) await skip.click()
+  await expect(typeSection).toBeVisible()
+}
+
+test.describe('document-ocr.review: the invoice row of a claim', () => {
   test('document-ocr.review.layout.narrow: at 360 px the image sits above the amount field, without horizontal scroll', async ({
     page,
   }) => {
     await page.setViewportSize({ width: 360, height: 800 })
     await page.goto('./')
     await onboard(page)
-    await openDocuments(page)
-    await addFiles(page, [RECEIPT])
-    await list(page).getByRole('listitem').first().getByRole('button').click()
+    await startClaim(page, 'Ngoại trú')
+    await firstPageAsInvoice(page)
 
-    const image = await boxOf(page.locator('article figure'))
-    const amount = await boxOf(page.getByLabel('Số tiền', { exact: true }))
+    const image = await boxOf(invoiceRows(page).locator('img').first())
+    const amount = await boxOf(page.getByLabel('Số tiền hóa đơn 1', { exact: true }))
     expect(image.y + image.height).toBeLessThanOrEqual(amount.y)
     expect(amount.x + amount.width).toBeLessThanOrEqual(360)
     await expectNoHorizontalScroll(page)
@@ -160,37 +170,38 @@ test.describe('document-library.layout: documents page layout', () => {
     await page.setViewportSize({ width: 1280, height: 800 })
     await page.goto('./')
     await onboard(page)
-    await openDocuments(page)
-    await addFiles(page, [RECEIPT])
-    await list(page).getByRole('listitem').first().getByRole('button').click()
+    await startClaim(page, 'Ngoại trú')
+    await firstPageAsInvoice(page)
 
-    const image = await boxOf(page.locator('article figure'))
-    const amount = await boxOf(page.getByLabel('Số tiền', { exact: true }))
+    const image = await boxOf(invoiceRows(page).locator('img').first())
+    const amount = await boxOf(page.getByLabel('Số tiền hóa đơn 1', { exact: true }))
     expect(image.x + image.width).toBeLessThanOrEqual(amount.x)
     await expectNoHorizontalScroll(page)
   })
 })
 
-test.describe('document-ocr: reading on the device', () => {
-  test('document-ocr.model.offline-ready: with the model downloaded and the device offline, a photo is read to 2.718.900', async ({
+test.describe('document-ocr: reading in the claim', () => {
+  test('document-ocr.model.offline-ready: with the model downloaded and the device offline, an invoice photo is read to 2.718.900', async ({
     page,
     context,
   }) => {
     test.setTimeout(480_000)
     await warmServiceWorker(page)
     await onboard(page)
-    await openDocuments(page)
 
-    // A first photo that is not the receipt (the same bytes would be refused as a duplicate). Its pending invoice is what
-    // makes the model offer appear.
+    // A first page that is not the receipt (the same bytes would be refused as a duplicate). Its reading step is where the
+    // model offer appears.
+    await openNewClaim(page)
     const warmup = await page.screenshot({ type: 'jpeg', quality: 60 })
-    await addFiles(page, [{ name: 'warmup.jpg', mimeType: 'image/jpeg', buffer: warmup }])
+    await captureFile(page, { name: 'warmup.jpg', mimeType: 'image/jpeg', buffer: warmup })
+    await page.getByRole('button', { name: 'Đọc chứng từ', exact: true }).click()
     const download = page.getByRole('button', { name: 'Tải bộ đọc chữ', exact: true })
     await expect(download).toBeVisible()
     await download.click()
-    // The banner leaves the page once the model is ready (the button only changes label while downloading).
+    // The banner leaves the reading step once the model is ready (the button only changes label while downloading).
     await expect(page.getByRole('region', { name: 'Bộ đọc chữ hóa đơn' })).toBeHidden({ timeout: 300_000 })
-    await expect(page.getByText('Đang chờ đọc', { exact: true })).toBeHidden({ timeout: 300_000 })
+    await leaveReadingStep(page)
+    await page.getByRole('button', { name: 'Ngoại trú', exact: true }).click()
 
     // Network requests only: blob: previews of the photo stay in memory and never reach the network.
     const network: Request[] = []
@@ -199,10 +210,9 @@ test.describe('document-ocr: reading on the device', () => {
     })
 
     await context.setOffline(true)
-    await addFiles(page, [RECEIPT])
-    await openNewest(page, 2)
-
-    await expect(page.getByRole('button', { name: PROPOSED, exact: true })).toBeVisible({ timeout: 300_000 })
+    await addInvoices(page, [RECEIPT])
+    await expect(invoiceRows(page)).toHaveCount(1)
+    await expect(page.getByRole('button', { name: CONFIRM_PROPOSED, exact: true })).toBeVisible({ timeout: 300_000 })
     expect(network.filter((req) => !LOCAL_HOSTS.has(new URL(req.url()).hostname)).map((req) => req.url())).toEqual([])
     expect(network.filter((req) => req.postData() !== null).map((req) => req.url())).toEqual([])
   })
@@ -215,16 +225,14 @@ test.describe('document-ocr: reading on the device', () => {
     await warmServiceWorker(page)
     await onboard(page)
     const pdf = await makeEInvoicePdf(context)
-    await openDocuments(page)
+    await startClaim(page, 'Ngoại trú')
 
     await context.setOffline(true)
-    await addFiles(page, [{ name: 'einvoice.pdf', mimeType: 'application/pdf', buffer: pdf }])
-    await openNewest(page, 1)
+    await addInvoices(page, [{ name: 'einvoice.pdf', mimeType: 'application/pdf', buffer: pdf }])
+    await expect(invoiceRows(page)).toHaveCount(1)
 
-    await expect(page.getByRole('button', { name: PROPOSED, exact: true })).toBeVisible()
-    await expect(page.getByText('Theo nhãn tổng tiền', { exact: true })).toBeVisible()
-
-    const preview = page.getByRole('img', { name: 'Trang 1', exact: true })
+    await expect(page.getByRole('button', { name: CONFIRM_PROPOSED, exact: true })).toBeVisible()
+    const preview = invoiceRows(page).locator('img').first()
     await expect(preview).toBeVisible()
     await expect.poll(() => preview.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBeGreaterThan(0)
   })
