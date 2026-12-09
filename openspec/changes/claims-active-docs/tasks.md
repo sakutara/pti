@@ -191,7 +191,7 @@ Quy ước chung cho mọi task:
   - UI: W4, W4b
   - Done when: gỡ gọi `removeClaimDocuments` chỉ sau "Xóa"; "Hủy" không ghi gì (kể cả `onBeforeEdit`); trang lỗi có "Đọc lại" khi còn sửa được
 
-- [ ] 8.2 Bước chụp dùng `addClaimFiles`
+- [x] 8.2 Bước chụp dùng `addClaimFiles`
   - Scenarios: document-library.add.capture, document-library.add.duplicate
   - Files: src/ui/wizard/StepCapture.tsx, tests/unit/claim-wizard.test.tsx
   - Test: npx vitest run tests/unit/claim-wizard.test.tsx && npx playwright test tests/e2e/claims.spec.ts --trace off
