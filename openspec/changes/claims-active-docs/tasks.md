@@ -43,7 +43,7 @@ Quy ước chung cho mọi task:
   - UI: —
   - Done when: `purgeFiles` đặt `deleted: 1`, blob rỗng, `bytes: 0`, `updatedAt: t`, xếp `file.delete`; **bỏ qua** tệp `ownerType 'person'`; `discardBundle`, `storeClaimBundle` (bỏ bản cũ), `softDelete` chứng từ, `softDeleteFile` (tệp không phải person) dùng nó; ảnh thẻ cũ đã xóa mềm giữ nguyên bytes
 
-- [ ] 2.2 Sao lưu với bia mộ
+- [x] 2.2 Sao lưu với bia mộ
   - Scenarios: document-library.purge.backup-roundtrip, document-library.purge.no-resurrect
   - Files: src/data/backup.ts, tests/unit/backup-documents.test.ts
   - Test: npx vitest run tests/unit/backup-documents.test.ts tests/unit/backup.test.ts
