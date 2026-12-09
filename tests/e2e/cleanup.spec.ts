@@ -1,4 +1,6 @@
 import { test, expect, type Locator, type Page } from '@playwright/test'
+import { readFileSync } from 'node:fs'
+import { strFromU8, unzipSync } from 'fflate'
 import { onboard, settle, warmServiceWorker } from './helpers'
 
 // Viewports set explicitly inside each layout test (narrow 360 px, wide 1280 px), whatever the project default is.
@@ -9,8 +11,8 @@ const DAY = 24 * 60 * 60 * 1000
 const MB = 1024 * 1024
 const NOTICE_TITLE = 'Chứng từ cũ không thuộc hồ sơ nào'
 const NOTICE_BODY =
-  /Có 2 chứng từ cũ không thuộc hồ sơ nào \(5,0 MB\)\. Ứng dụng sẽ tự xóa chúng; đã xóa thì không khôi phục được\./
-const REMOVED_TEXT = 'Đã tự xóa 2 chứng từ cũ không thuộc hồ sơ nào.'
+  /Có 5 chứng từ cũ không thuộc hồ sơ nào \(12,3 MB\)\. Ứng dụng sẽ tự xóa chúng; đã xóa thì không khôi phục được\./
+const REMOVED_TEXT = 'Đã tự xóa 5 chứng từ cũ không thuộc hồ sơ nào.'
 const CONSENT_KEY = 'cleanup.consent'
 const BACKUP_OPENER = { name: 'Sao lưu trước', exact: true } as const
 const DELETE_OPENER = { name: 'Xóa ngay', exact: true } as const
@@ -40,6 +42,11 @@ interface StoredOp {
 interface StoredSetting {
   key: string
   value: unknown
+}
+interface StoredClaim {
+  id: string
+  wizardStep: number
+  deleted: 0 | 1
 }
 
 /**
@@ -130,6 +137,8 @@ interface SeedClaim {
   status: string
   deleted: 0 | 1
   archivedAt: number | null
+  /** 0 is the capture step: a draft that has only its first pages. */
+  wizardStep: 0 | 5
 }
 
 function claimRow(c: SeedClaim, personId: string, at: number) {
@@ -156,7 +165,7 @@ function claimRow(c: SeedClaim, personId: string, at: number) {
     supplementText: null,
     submittedAt: null,
     bundleFileIds: [],
-    wizardStep: 5,
+    wizardStep: c.wizardStep,
     sentVia: null,
     gmailThreadId: null,
     lastSubmittedFileIds: [],
@@ -189,22 +198,26 @@ function documentRow(id: string, personId: string, claimId: string | null, fileI
 }
 
 /**
- * Fixture of this spec, all fake data. Unused (older than 24 h, no live claim): doc-unused (3 MB, no claim) and
- * doc-deleted-claim (2 MB, claim on the device deleted). Kept: doc-recent (no claim, changed just now) and one old
- * document of each live claim (draft, ready, need_info, submitted, paid and archived).
+ * Fixture of this spec, all fake data. Unused (older than 24 h, no live claim): five documents of 12.3 MB in total,
+ * doc-unused, doc-unused-b, doc-unused-c and doc-unused-d (no claim) and doc-deleted-claim (claim on the device
+ * deleted). Kept: doc-recent (no claim, changed just now) and one old document of each live claim (draft, ready,
+ * need_info, submitted, paid and archived). The draft is at the capture step (wizardStep 0).
  */
 function fixture(personId: string, now: number) {
   const old = now - 2 * DAY
   const claims: SeedClaim[] = [
-    { id: 'claim-deleted', status: 'draft', deleted: 1, archivedAt: null },
-    { id: 'claim-draft', status: 'draft', deleted: 0, archivedAt: null },
-    { id: 'claim-ready', status: 'ready', deleted: 0, archivedAt: null },
-    { id: 'claim-need-info', status: 'need_info', deleted: 0, archivedAt: null },
-    { id: 'claim-submitted', status: 'submitted', deleted: 0, archivedAt: null },
-    { id: 'claim-paid', status: 'paid', deleted: 0, archivedAt: old },
+    { id: 'claim-deleted', status: 'draft', deleted: 1, archivedAt: null, wizardStep: 5 },
+    { id: 'claim-draft', status: 'draft', deleted: 0, archivedAt: null, wizardStep: 0 },
+    { id: 'claim-ready', status: 'ready', deleted: 0, archivedAt: null, wizardStep: 5 },
+    { id: 'claim-need-info', status: 'need_info', deleted: 0, archivedAt: null, wizardStep: 5 },
+    { id: 'claim-submitted', status: 'submitted', deleted: 0, archivedAt: null, wizardStep: 5 },
+    { id: 'claim-paid', status: 'paid', deleted: 0, archivedAt: old, wizardStep: 5 },
   ]
   const docs: { id: string; claimId: string | null; bytes: number; updatedAt: number }[] = [
     { id: 'doc-unused', claimId: null, bytes: 3 * MB, updatedAt: old },
+    { id: 'doc-unused-b', claimId: null, bytes: 3 * MB, updatedAt: old },
+    { id: 'doc-unused-c', claimId: null, bytes: 2 * MB, updatedAt: old },
+    { id: 'doc-unused-d', claimId: null, bytes: Math.round(2.3 * MB), updatedAt: old },
     { id: 'doc-deleted-claim', claimId: 'claim-deleted', bytes: 2 * MB, updatedAt: old },
     { id: 'doc-recent', claimId: null, bytes: 1 * MB, updatedAt: now },
     { id: 'doc-draft', claimId: 'claim-draft', bytes: 1 * MB, updatedAt: old },
@@ -222,7 +235,7 @@ function fixture(personId: string, now: number) {
 }
 
 /** The two documents the cleanup deletes after "Xóa ngay". Every other fixture document must survive. */
-const UNUSED = ['doc-unused', 'doc-deleted-claim']
+const UNUSED = ['doc-unused', 'doc-unused-b', 'doc-unused-c', 'doc-unused-d', 'doc-deleted-claim']
 const KEPT = ['doc-recent', 'doc-draft', 'doc-ready', 'doc-need-info', 'doc-submitted', 'doc-paid']
 
 /** Seeds the fixture into the app's IndexedDB, then reloads so Trang chủ reads it. */
@@ -317,6 +330,10 @@ test.describe('document-library.cleanup: unused documents on Trang chủ', () =>
     const ops = await storedRows<StoredOp>(page, 'outbox')
     const touched = ops.filter((op) => op.type === 'document.delete').map((op) => op.entityId).sort()
     expect(touched).toEqual([...UNUSED].sort())
+
+    // The live draft is still at the capture step: the cleanup does not touch claims.
+    const claims = await storedRows<StoredClaim>(page, 'claims')
+    expect(claims.find((c) => c.id === 'claim-draft')).toMatchObject({ deleted: 0, wizardStep: 0 })
   })
 
   test('document-library.cleanup.notice-first: before consent a reload deletes nothing and the box says how many documents and how large', async ({
@@ -356,6 +373,17 @@ test.describe('document-library.cleanup: unused documents on Trang chủ', () =>
 
     const documents = await storedRows<StoredDocument>(page, 'documents')
     expect(documents.filter((d) => d.deleted === 1).map((d) => d.id).sort()).toEqual([...UNUSED].sort())
+
+    // The consent is device-only: the account backup exported after the cleanup has the settings table without it.
+    await page.getByRole('link', { name: 'Tài khoản', exact: true }).click()
+    await expect(page).toHaveURL(/#\/account$/)
+    const downloadPromise = page.waitForEvent('download')
+    await page.getByRole('button', { name: 'Sao lưu', exact: true }).click()
+    const download = await downloadPromise
+    const backup = unzipSync(new Uint8Array(readFileSync(await download.path())))
+    expect(backup['tables/settings.json'], 'the backup has a settings table').toBeDefined()
+    const backedUp = JSON.parse(strFromU8(backup['tables/settings.json'])) as StoredSetting[]
+    expect(backedUp.find((s) => s.key === CONSENT_KEY)).toBeUndefined()
   })
 
   test('document-library.cleanup.notice-backup: "Sao lưu trước" opens the backup section of Tài khoản and deletes nothing', async ({
@@ -365,6 +393,9 @@ test.describe('document-library.cleanup: unused documents on Trang chủ', () =>
     await expect(noticeBox(page)).toBeVisible()
     await page.getByRole('button', BACKUP_OPENER).click()
     await expect(page).toHaveURL(/#\/account$/)
+    // The Sao lưu section is scrolled into view, not only the URL changed.
+    await expect(page.getByRole('heading', { name: 'Sao lưu và khôi phục', exact: true })).toBeInViewport()
+    await expect(page.getByRole('button', { name: 'Sao lưu', exact: true })).toBeInViewport()
 
     await settle(page)
     const documents = await storedRows<StoredDocument>(page, 'documents')
