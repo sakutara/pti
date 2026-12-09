@@ -56,6 +56,11 @@ function PageCard({ doc, readOnly, allowCategory, busy, onView, onRemove, onRere
         {thumb ? <img src={thumb} alt="" class="size-full object-cover" /> : null}
       </button>
       {status && <span class="px-1 text-xs text-ink-muted">{status}</span>}
+      {doc.lowResolution && (
+        <span class="w-fit select-none rounded-md bg-surface px-2 py-0.5 text-fluid-sm text-amber-700 dark:text-amber-400">
+          {t('documents.status.lowResolution')}
+        </span>
+      )}
       {allowCategory && (
         <select
           aria-label={t('claim.pages.category', { name })}

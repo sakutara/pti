@@ -73,6 +73,7 @@ export function StepCapture({
           ...(result.added.length > 0 ? [t('documents.add.done', { count: result.added.length })] : []),
           ...result.failed.map((f) => t(f.code, { name: f.name })),
           ...result.duplicates.map((name) => t('documents.add.duplicate', { name })),
+          ...result.lowResolution.map((name) => t('documents.add.lowResolution', { name })),
         ]
         onNotice(notes)
         if (result.added.length > 0) {

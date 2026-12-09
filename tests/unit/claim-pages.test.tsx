@@ -249,3 +249,36 @@ describe('document-library.view: opening the viewer from a page', () => {
     expect(within(dialog).getByRole('heading', { name: /Đơn thuốc/ })).toBeInTheDocument()
   })
 })
+
+describe('document-library.edit: low-resolution mark on a page and in the viewer', () => {
+  it('document-library.edit.low-resolution-mark: a page stored as low resolution shows "Ảnh có thể mờ" on its card and in the viewer header', async () => {
+    await db.claims.put(claimOf())
+    await db.documents.bulkPut([
+      docOf({ id: 'd-rx', category: 'prescription', fileIds: ['f-rx'], lowResolution: true }),
+      docOf({ id: 'd-sharp', category: 'other', fileIds: ['f-sharp'], lowResolution: false }),
+    ])
+    await db.files.bulkPut([fileOf('f-rx', 'd-rx'), fileOf('f-sharp', 'd-sharp')])
+    renderPages()
+
+    const card = (await screen.findByRole('button', { name: 'Xem Đơn thuốc' })).closest('li') as HTMLElement
+    expect(within(card).getByText('Ảnh có thể mờ')).toBeInTheDocument()
+    const grid = screen.getByRole('button', { name: 'Xem Đơn thuốc' }).closest('ul') as HTMLElement
+    expect(within(grid).getAllByText('Ảnh có thể mờ')).toHaveLength(1)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Xem Đơn thuốc' }))
+    const dialog = await screen.findByRole('dialog')
+    expect(within(dialog).getByText('Ảnh có thể mờ')).toBeInTheDocument()
+  })
+
+  it('document-library.edit.low-resolution-mark: a page not stored as low resolution shows no mark in its card or the viewer', async () => {
+    await seedPages()
+    renderPages()
+
+    const card = (await screen.findByRole('button', { name: 'Xem Đơn thuốc' })).closest('li') as HTMLElement
+    expect(within(card).queryByText('Ảnh có thể mờ')).toBeNull()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Xem Đơn thuốc' }))
+    const dialog = await screen.findByRole('dialog')
+    expect(within(dialog).queryByText('Ảnh có thể mờ')).toBeNull()
+  })
+})
