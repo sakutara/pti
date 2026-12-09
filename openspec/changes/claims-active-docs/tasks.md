@@ -223,7 +223,7 @@ Quy ước chung cho mọi task:
   - UI: ui.md W4 (Invoice row, badge "Ảnh có thể mờ"); W3 header badge
   - Done when: đúng design Decision 13; ngày lưu `docDate` qua `updateDocument`; gợi ý qua `confirmAmount(db, id, amount)`; nhãn ảnh mờ ở thẻ trang, dòng hóa đơn, dòng yêu cầu, trình xem; thông báo ảnh mờ ở cả ba nơi thêm; giữ các key `documents.*` đang dùng khi xóa `DocumentEditor`
 
-- [ ] 8.6 Chuyển e2e đọc chứng từ sang luồng hồ sơ
+- [x] 8.6 Chuyển e2e đọc chứng từ sang luồng hồ sơ
   - Scenarios: document-ocr.model.offline-ready, document-ocr.pdf.text, document-ocr.review.layout.narrow, document-ocr.review.layout.wide
   - Files: tests/e2e/documents.spec.ts, tests/e2e/helpers.ts
   - Test: npx playwright test tests/e2e/documents.spec.ts --trace off
