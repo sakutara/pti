@@ -1,12 +1,22 @@
 import { render, screen, fireEvent, waitFor } from '@testing-library/preact'
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { db } from '../../src/db/db'
-import { BackupSection } from '../../src/ui/BackupSection'
-import { exportBackup } from '../../src/data/backup'
+import { BackupSection, requestBackupFocus } from '../../src/ui/BackupSection'
+import { exportBackup, importBackup } from '../../src/data/backup'
+import { cleanupDocuments, grantCleanupConsent } from '../../src/data/document-cleanup'
 
 vi.mock('../../src/data/backup', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../src/data/backup')>()
-  return { ...actual, exportBackup: vi.fn(actual.exportBackup) }
+  return {
+    ...actual,
+    exportBackup: vi.fn(actual.exportBackup),
+    importBackup: vi.fn(actual.importBackup),
+  }
+})
+
+vi.mock('../../src/data/document-cleanup', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../src/data/document-cleanup')>()
+  return { ...actual, cleanupDocuments: vi.fn(actual.cleanupDocuments) }
 })
 
 const originalCreate = URL.createObjectURL
@@ -98,5 +108,96 @@ describe('ui.backup-section', () => {
 
     const alert = await screen.findByRole('alert')
     expect(alert).toHaveTextContent('File sao lưu bị hỏng')
+  })
+})
+
+const DAY_MS = 24 * 60 * 60 * 1000
+
+/** Two old documents with no claim, one byte each in its own file. */
+async function seedTwoUnusedDocuments() {
+  const old = Date.now() - 2 * DAY_MS
+  for (const n of [1, 2]) {
+    await db.documents.put({
+      id: `doc-${n}`, personId: 'person-holder', claimId: null, category: 'invoice', fileIds: [`file-${n}`],
+      docDate: '2026-11-20', amount: 300000, amountSource: 'manual', amountConfirmed: true, ocrStatus: 'none',
+      ocrText: null, ocrCandidates: [], lowResolution: false, createdAt: 1, updatedAt: old, deleted: 0,
+    })
+    await db.files.put({
+      id: `file-${n}`, ownerType: 'document', ownerId: `doc-${n}`, kind: 'document', mime: 'image/jpeg',
+      blob: new Blob(['x']), bytes: 1, sha256: 'abc', createdAt: 1, updatedAt: 1, deleted: 0,
+    })
+  }
+}
+
+describe('document-library cleanup in Tài khoản', () => {
+  beforeEach(async () => {
+    await db.documents.clear()
+    await db.files.clear()
+    await db.outbox.clear()
+    vi.mocked(importBackup).mockResolvedValue({ imported: 0 })
+  })
+
+  it('document-library.cleanup.log: shows the last cleanup date and count in the storage section', async () => {
+    await db.settings.put({
+      key: 'cleanup.last', value: { at: new Date(2026, 11, 9, 8, 0).getTime(), count: 3 }, updatedAt: 0,
+    })
+    render(<BackupSection />)
+    expect(await screen.findByText('Lần tự dọn gần nhất: 09/12/2026 · 3 chứng từ')).toBeInTheDocument()
+  })
+
+  it('document-library.cleanup.log: hides the cleanup line before the first cleanup', async () => {
+    const { container } = render(<BackupSection />)
+    await waitFor(() => expect(container.textContent).toContain('Chưa sao lưu lần nào'))
+    expect(container.textContent).not.toContain('Lần tự dọn gần nhất')
+  })
+
+  it('document-library.cleanup.after-restore: with consent, restore deletes the unused documents and says so', async () => {
+    await grantCleanupConsent(db, 1)
+    await seedTwoUnusedDocuments()
+    vi.spyOn(window, 'confirm').mockReturnValue(true)
+    const { container } = render(<BackupSection />)
+    const input = container.querySelector('input[type="file"]') as HTMLInputElement
+    fireEvent.change(input, { target: { files: [new File(['zip'], 'a.ptibackup')] } })
+
+    const status = await screen.findByRole('status')
+    expect(status).toHaveTextContent('Đã tự xóa 2 chứng từ cũ không thuộc hồ sơ nào.')
+    expect((await db.documents.get('doc-1'))?.deleted).toBe(1)
+    expect((await db.documents.get('doc-2'))?.deleted).toBe(1)
+    expect((await db.files.get('file-1'))?.bytes).toBe(0)
+  })
+
+  it('document-library.cleanup.after-restore: without consent, restore deletes nothing and points to Trang chủ', async () => {
+    await seedTwoUnusedDocuments()
+    vi.spyOn(window, 'confirm').mockReturnValue(true)
+    const { container } = render(<BackupSection />)
+    const input = container.querySelector('input[type="file"]') as HTMLInputElement
+    fireEvent.change(input, { target: { files: [new File(['zip'], 'a.ptibackup')] } })
+
+    const status = await screen.findByRole('status')
+    expect(status).toHaveTextContent('Có 2 chứng từ cũ không thuộc hồ sơ nào; xem Trang chủ.')
+    expect((await db.documents.get('doc-1'))?.deleted).toBe(0)
+    expect((await db.documents.get('doc-2'))?.deleted).toBe(0)
+    expect((await db.files.get('file-1'))?.bytes).toBe(1)
+  })
+
+  it('document-library.cleanup.after-restore: a cleanup error never makes the restore report a failure', async () => {
+    vi.mocked(cleanupDocuments).mockRejectedValueOnce(new Error('boom'))
+    vi.spyOn(window, 'confirm').mockReturnValue(true)
+    const { container } = render(<BackupSection />)
+    const input = container.querySelector('input[type="file"]') as HTMLInputElement
+    fireEvent.change(input, { target: { files: [new File(['zip'], 'a.ptibackup')] } })
+
+    const status = await screen.findByRole('status')
+    expect(status).toHaveTextContent('Đã khôi phục 0 bản ghi')
+    expect(screen.queryByRole('alert')).toBeNull()
+  })
+
+  it('ui.backup-section.focus: requestBackupFocus scrolls the backup section into view once it mounts', async () => {
+    const scroll = vi.fn()
+    Element.prototype.scrollIntoView = scroll
+    requestBackupFocus()
+    const { container } = render(<BackupSection />)
+    await waitFor(() => expect(scroll).toHaveBeenCalledTimes(1))
+    expect(scroll.mock.instances[0]).toBe(container.querySelector('section'))
   })
 })
