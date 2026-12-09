@@ -671,6 +671,9 @@ export const vi = {
   'cardScan.pdf.use': 'Dùng trang này',
   'cardScan.pdf.counter': 'Trang {n} / {total}',
   'cardScan.pdf.alt': 'Trang {n}',
+  'cardScan.pdf.refused.encrypted': 'PDF này có mật khẩu nên không dùng làm ảnh thẻ được. Ảnh thẻ cũ vẫn được giữ.',
+  'cardScan.pdf.refused.corrupt': 'Không đọc được tệp PDF này. Ảnh thẻ cũ vẫn được giữ.',
+  'cardScan.pdf.refused.too-large': 'PDF lớn hơn 20 MB nên không dùng được. Ảnh thẻ cũ vẫn được giữ.',
   'error.claimArchived': 'Hồ sơ đã lưu trữ nên không sửa được.',
   'error.claimNotCompleted': 'Chỉ lưu trữ được hồ sơ đã chi trả hoặc đã bị từ chối.',
 } as const satisfies Record<string, string>
