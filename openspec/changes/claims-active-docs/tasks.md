@@ -241,7 +241,7 @@ Quy ước chung cho mọi task:
   - UI: W5
   - Done when: `#/documents`, `#/invoice-guide` về `#/`; ba lối tắt; "Hạng …" và dòng đếm `select-none`, tên chủ thẻ chọn được; e2e layout trang kho đã bỏ
 
-- [ ] 9.2 Xóa file giao diện chết
+- [x] 9.2 Xóa file giao diện chết
   - Scenarios: claims.invoice.person-name, claims.invoice.copy, claims.invoice.missing-address, claims.invoice.offline
   - Files: src/pages/DocumentsPage.tsx, src/pages/InvoiceGuidePage.tsx, src/ui/DocumentEditor.tsx, src/ui/DocumentFilters.tsx, src/ui/AddDocumentBar.tsx, src/ui/DocumentPicker.tsx, src/ui/DocumentCard.tsx, tests/unit/documents-page.test.tsx, tests/unit/document-editor.test.tsx
   - Test: npx tsc -b && npx vitest run && npm run build
