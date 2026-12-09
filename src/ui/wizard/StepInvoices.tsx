@@ -1,15 +1,15 @@
 import { useRef, useState } from 'preact/hooks'
-import { attachDocuments, detachDocuments, listClaimDocuments } from '../../data/claims-repo'
-import { addFiles, confirmAmount } from '../../data/documents-repo'
+import { addClaimFiles, listClaimDocuments, removeClaimDocuments } from '../../data/claims-repo'
+import { confirmAmount } from '../../data/documents-repo'
 import { startOcrQueue } from '../../data/ocr-queue'
 import { db } from '../../db/db'
 import type { Claim } from '../../domain/claim-types'
 import type { DocumentRecord } from '../../domain/document-types'
 import { t } from '../../i18n'
 import { formatVnd } from '../../lib/money'
+import { ConfirmRemove } from '../ConfirmRemove'
 import { documentName, useFilePreview, useLive } from '../DocumentCard'
 import { AmountField } from '../AmountField'
-import { DocumentPicker } from '../DocumentPicker'
 import { IconButton } from '../IconButton'
 
 export interface StepInvoicesProps {
@@ -28,12 +28,11 @@ export function StepInvoices({ claim, readOnly, onBeforeEdit }: StepInvoicesProp
   )
   const captureRef = useRef<HTMLInputElement>(null)
   const pickRef = useRef<HTMLInputElement>(null)
-  const [pickerOpen, setPickerOpen] = useState(false)
   const [busy, setBusy] = useState(false)
   const [notice, setNotice] = useState<string[]>([])
   const [errors, setErrors] = useState<string[]>([])
 
-  /** Adds photos or PDFs as invoices of the claim: each file becomes its own document, then they are attached. */
+  /** Adds photos or PDFs as invoices of the claim: each file becomes its own invoice document attached to this claim. */
   async function addFromDevice(input: HTMLInputElement) {
     const files = Array.from(input.files ?? [])
     input.value = ''
@@ -41,16 +40,12 @@ export function StepInvoices({ claim, readOnly, onBeforeEdit }: StepInvoicesProp
     setBusy(true)
     try {
       await onBeforeEdit()
-      const result = await addFiles(db, files, { personId: claim.personId, category: 'invoice' })
-      if (result.added.length > 0) {
-        const attached = await attachDocuments(
-          db,
-          claim.id,
-          result.added.map((d) => d.id),
-        )
-        if (!attached.ok) setErrors(Object.values(attached.errors).map((code) => t(code)))
-        void startOcrQueue()
+      const result = await addClaimFiles(db, claim.id, files, { category: 'invoice' })
+      if (!result.ok) {
+        setErrors(Object.values(result.errors).map((code) => t(code)))
+        return
       }
+      if (result.added.length > 0) void startOcrQueue()
       setNotice([
         ...(result.added.length > 0 ? [t('claim.invoices.addDone', { count: result.added.length })] : []),
         ...result.failed.map((f) => t(f.code, { name: f.name })),
@@ -61,10 +56,16 @@ export function StepInvoices({ claim, readOnly, onBeforeEdit }: StepInvoicesProp
     }
   }
 
+  /** Runs after "Xóa" only: the invoice and its files are deleted. */
   async function removeInvoice(doc: DocumentRecord) {
-    await onBeforeEdit()
-    const outcome = await detachDocuments(db, claim.id, [doc.id])
-    setErrors(outcome.ok ? [] : Object.values(outcome.errors).map((code) => t(code)))
+    setBusy(true)
+    try {
+      await onBeforeEdit()
+      const outcome = await removeClaimDocuments(db, claim.id, [doc.id])
+      setErrors(outcome.ok ? [] : Object.values(outcome.errors).map((code) => t(code)))
+    } finally {
+      setBusy(false)
+    }
   }
 
   async function confirmProposal(doc: DocumentRecord) {
@@ -98,10 +99,11 @@ export function StepInvoices({ claim, readOnly, onBeforeEdit }: StepInvoicesProp
               doc={doc}
               number={index + 1}
               readOnly={readOnly}
+              busy={busy}
               onBeforeEdit={onBeforeEdit}
               onError={(message) => setErrors([message])}
               onConfirm={() => void confirmProposal(doc)}
-              onRemove={() => void removeInvoice(doc)}
+              onRemove={() => removeInvoice(doc)}
             />
           ))}
         </ol>
@@ -140,23 +142,7 @@ export function StepInvoices({ claim, readOnly, onBeforeEdit }: StepInvoicesProp
               disabled={busy}
               onClick={() => pickRef.current?.click()}
             />
-            <IconButton
-              icon="documents"
-              label={t('claim.invoices.fromLibrary')}
-              showLabel
-              disabled={busy}
-              onClick={() => setPickerOpen((open) => !open)}
-            />
           </div>
-          {pickerOpen && (
-            <DocumentPicker
-              claim={claim}
-              categories={['invoice']}
-              onBeforeEdit={onBeforeEdit}
-              onAttached={() => setPickerOpen(false)}
-              onClose={() => setPickerOpen(false)}
-            />
-          )}
           <input
             ref={captureRef}
             type="file"
@@ -183,17 +169,18 @@ interface InvoiceRowProps {
   doc: DocumentRecord
   number: number
   readOnly: boolean
+  busy: boolean
   onBeforeEdit(): Promise<void>
   onError(message: string): void
   onConfirm(): void
-  onRemove(): void
+  onRemove(): Promise<void>
 }
 
 /**
  * One invoice: its thumbnail and an in-place toggle for the large image (the wizard state stays on this page), then the
  * amount. The image sits above the field on narrow screens and beside it from 1024 px.
  */
-function InvoiceRow({ doc, number, readOnly, onBeforeEdit, onError, onConfirm, onRemove }: InvoiceRowProps) {
+function InvoiceRow({ doc, number, readOnly, busy, onBeforeEdit, onError, onConfirm, onRemove }: InvoiceRowProps) {
   const [enlarged, setEnlarged] = useState(false)
   const thumb = useFilePreview(doc.fileIds[0], 480)
   const large = useFilePreview(enlarged ? doc.fileIds[0] : undefined, 1600)
@@ -243,7 +230,12 @@ function InvoiceRow({ doc, number, readOnly, onBeforeEdit, onError, onConfirm, o
                 onClick={onConfirm}
               />
             )}
-            <IconButton icon="photo-remove" label={t('claim.invoices.remove')} showLabel onClick={onRemove} />
+            <ConfirmRemove
+              label={t('claim.invoices.remove')}
+              question={t('claim.req.removeConfirm')}
+              busy={busy}
+              onConfirm={onRemove}
+            />
           </div>
         )}
       </div>
