@@ -40,6 +40,8 @@ vi.mock('../../src/data/documents-repo', async (importOriginal) => {
     ...actual,
     addFiles: (...args: Parameters<typeof actual.addFiles>) =>
       actual.addFiles(args[0], args[1], args[2], { downscale: fakeDownscale, readPdf: fakePdf }),
+    storeClaimFiles: (...args: Parameters<typeof actual.storeClaimFiles>) =>
+      actual.storeClaimFiles(args[0], args[1], args[2], args[3], { downscale: fakeDownscale, readPdf: fakePdf }),
   }
 })
 vi.mock('../../src/data/ocr-queue', () => ({ startOcrQueue: vi.fn(async () => {}) }))
@@ -278,6 +280,79 @@ describe('claims.wizard.create-draft: the capture step', () => {
     expect(screen.getByText(/1900 5454 75/)).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /Tai nạn/ })).toBeNull()
     expect(document.body.textContent ?? '').not.toContain(MISSING)
+  })
+})
+
+describe('document-library.add.capture: the capture step adds pages to the claim', () => {
+  it('document-library.add.capture: a photo taken in a draft is stored with the claim id in its one document write', async () => {
+    const claim = await seedClaim({ wizardStep: 0 })
+    setRoute(`/claims/${claim.id}/edit`)
+    render(<ClaimWizard />)
+
+    const picker = (await waitFor(() => {
+      const el = document.querySelector('[data-testid="claim-pick"]') as HTMLInputElement | null
+      expect(el).not.toBeNull()
+      return el
+    })) as HTMLInputElement
+    fireEvent.change(picker, { target: { files: [pickedFile('receipt.jpg')] } })
+
+    await waitFor(async () => {
+      const docs = await db.documents.toArray()
+      expect(docs).toHaveLength(1)
+      expect(docs[0]).toMatchObject({ claimId: claim.id, personId: holder.id, category: 'other' })
+    })
+    const writes = (await db.outbox.toArray()).filter((op) => op.type === 'document.upsert')
+    expect(writes).toHaveLength(1)
+    expect(writes[0].payload).toMatchObject({ claimId: claim.id })
+  })
+
+  it('document-library.add.duplicate: the same photo in another claim of the person is accepted', async () => {
+    const first = await seedClaim({ wizardStep: 0 })
+    setRoute(`/claims/${first.id}/edit`)
+    const view = render(<ClaimWizard />)
+    const picker = (await waitFor(() => {
+      const el = document.querySelector('[data-testid="claim-pick"]') as HTMLInputElement | null
+      expect(el).not.toBeNull()
+      return el
+    })) as HTMLInputElement
+    fireEvent.change(picker, { target: { files: [pickedFile('same.jpg')] } })
+    await waitFor(async () => expect(await db.documents.count()).toBe(1))
+    view.unmount()
+
+    const second = await seedClaim({ wizardStep: 0 })
+    setRoute(`/claims/${second.id}/edit`)
+    render(<ClaimWizard />)
+    const again = (await waitFor(() => {
+      const el = document.querySelector('[data-testid="claim-pick"]') as HTMLInputElement | null
+      expect(el).not.toBeNull()
+      return el
+    })) as HTMLInputElement
+    fireEvent.change(again, { target: { files: [pickedFile('same.jpg')] } })
+
+    await waitFor(async () => {
+      const docs = await db.documents.toArray()
+      expect(docs).toHaveLength(2)
+      expect(docs.map((d) => d.claimId).sort()).toEqual([first.id, second.id].sort())
+    })
+    expect(screen.queryByText('same.jpg đã có trong kho, không thêm lại.')).toBeNull()
+  })
+
+  it('document-library.add.duplicate: the same photo added again to the same claim is not stored twice and the app says so', async () => {
+    const claim = await seedClaim({ wizardStep: 0 })
+    setRoute(`/claims/${claim.id}/edit`)
+    render(<ClaimWizard />)
+    const picker = (await waitFor(() => {
+      const el = document.querySelector('[data-testid="claim-pick"]') as HTMLInputElement | null
+      expect(el).not.toBeNull()
+      return el
+    })) as HTMLInputElement
+    fireEvent.change(picker, { target: { files: [pickedFile('same.jpg')] } })
+    await waitFor(async () => expect(await db.documents.count()).toBe(1))
+
+    fireEvent.change(picker, { target: { files: [pickedFile('same.jpg')] } })
+
+    expect(await screen.findByText('same.jpg đã có trong kho, không thêm lại.')).toBeInTheDocument()
+    expect(await db.documents.count()).toBe(1)
   })
 })
 
