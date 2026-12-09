@@ -34,21 +34,6 @@ async function warmServiceWorker(page: Page) {
   await page.waitForFunction(() => navigator.serviceWorker.controller !== null)
 }
 
-/** Opens #/documents inside the running app, the way the Home link does. */
-async function openDocuments(page: Page) {
-  await page.evaluate(() => {
-    location.hash = '#/documents'
-  })
-  await expect(page.getByRole('heading', { level: 2, name: 'Chứng từ', exact: true })).toBeVisible()
-}
-
-/** Picks files through the device file input of the add bar (hidden in the DOM, like a real picker). */
-async function addFiles(page: Page, files: Parameters<Locator['setInputFiles']>[0]) {
-  await page.locator('input[type="file"]:not([capture])').setInputFiles(files)
-}
-
-const list = (page: Page) => page.getByRole('list', { name: 'Danh sách chứng từ' })
-
 /** Box of a locator, failing the test if it is not rendered. */
 async function boxOf(locator: Locator) {
   const box = await locator.boundingBox()
@@ -77,64 +62,6 @@ async function makeEInvoicePdf(context: BrowserContext): Promise<Buffer> {
     await scratch.close()
   }
 }
-
-test.describe('document-library.layout: documents page layout', () => {
-  test('document-library.layout.narrow: at 360 px documents are a two-column grid and an opened one fills the screen', async ({
-    page,
-  }) => {
-    await page.setViewportSize({ width: 360, height: 800 })
-    await page.goto('./')
-    await onboard(page)
-    await openDocuments(page)
-    await addFiles(page, [
-      RECEIPT,
-      { name: 'second.jpg', mimeType: 'image/jpeg', buffer: await page.screenshot({ type: 'jpeg', quality: 60 }) },
-    ])
-    await expect(list(page).getByRole('listitem')).toHaveCount(2)
-
-    const columns = await list(page).evaluate((el) => getComputedStyle(el).gridTemplateColumns.split(' ').length)
-    expect(columns).toBe(2)
-    const [first, second] = await list(page).getByRole('listitem').evaluateAll((items) =>
-      items.map((li) => li.getBoundingClientRect()),
-    )
-    expect(Math.abs(first.top - second.top)).toBeLessThan(1)
-    expect(first.left).toBeLessThan(second.left)
-    await expectNoHorizontalScroll(page)
-
-    await list(page).getByRole('listitem').first().getByRole('button').click()
-    await expect(list(page)).toBeHidden()
-    const editor = page.locator('article')
-    await expect(editor).toBeVisible()
-    const editorBox = await boxOf(editor)
-    expect(editorBox.x + editorBox.width).toBeLessThanOrEqual(360)
-    expect(editorBox.width).toBeGreaterThan(300)
-    await expectNoHorizontalScroll(page)
-  })
-
-  test('document-library.layout.wide: at 1280 px the grid is on the left and the editor is a right pane', async ({
-    page,
-  }) => {
-    await page.setViewportSize({ width: 1280, height: 800 })
-    await page.goto('./')
-    await onboard(page)
-    await openDocuments(page)
-    await addFiles(page, [RECEIPT])
-    await expect(list(page).getByRole('listitem')).toHaveCount(1)
-
-    await list(page).getByRole('listitem').first().getByRole('button').click()
-    const editor = page.locator('article')
-    await expect(editor).toBeVisible()
-    await expect(list(page)).toBeVisible()
-
-    const gridBox = await boxOf(list(page))
-    const paneBox = await boxOf(editor)
-    const titleBox = await boxOf(page.getByRole('heading', { level: 2, name: 'Chứng từ', exact: true }))
-    expect(gridBox.x + gridBox.width).toBeLessThanOrEqual(paneBox.x)
-    expect(Math.abs(titleBox.y - paneBox.y)).toBeLessThan(80)
-    await expectNoHorizontalScroll(page)
-  })
-
-})
 
 /** The invoice row of the check step: its thumbnail, amount field and the proposed amount. */
 const invoiceRows = (page: Page) => page.locator('section[aria-labelledby="claim-step-invoices"] li')

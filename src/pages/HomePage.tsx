@@ -55,12 +55,12 @@ export function HomePage({ today }: HomePageProps = {}) {
         {holder && (
           <>
             <h2 class="text-fluid-xl font-semibold text-ink">{holder.fullName}</h2>
-            <p class="text-fluid-sm text-ink-muted">{t('home.tier', { tier: holder.tier })}</p>
+            <p class="select-none text-fluid-sm text-ink-muted">{t('home.tier', { tier: holder.tier })}</p>
           </>
         )}
-        <p class="text-fluid-sm text-ink-muted">{t('home.openClaims', { count: openClaims })}</p>
+        <p class="select-none text-fluid-sm text-ink-muted">{t('home.openClaims', { count: openClaims })}</p>
         {overdue > 0 && (
-          <p class="flex items-center gap-1 text-fluid-sm text-red-600 dark:text-red-400">
+          <p class="flex select-none items-center gap-1 text-fluid-sm text-red-600 dark:text-red-400">
             <Icon name="clock-alert" class="size-5" />
             {t('home.overdue', { count: overdue })}
           </p>
@@ -78,17 +78,9 @@ export function HomePage({ today }: HomePageProps = {}) {
           <Icon name="claim-add" class="size-6" />
           <span>{t('home.newClaim')}</span>
         </a>
-        <a href="#/invoice-guide" class={SHORTCUT}>
-          <Icon name="receipt" class="size-6" />
-          <span>{t('home.invoiceGuide')}</span>
-        </a>
         <a href="#/benefits" class={SHORTCUT}>
           <Icon name="shield" class="size-6" />
           <span>{t('benefits.title')}</span>
-        </a>
-        <a href="#/documents" class={SHORTCUT}>
-          <Icon name="documents" class="size-6" />
-          <span>{t('home.documents')}</span>
         </a>
       </div>
     </section>

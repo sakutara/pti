@@ -69,6 +69,33 @@ describe('router.query', () => {
     expect(route.value.query).toEqual({ p: '01' })
   })
 
+  it('document-library.add.no-page: #/documents shows Trang chủ and replaces the hash with #/', async () => {
+    location.hash = '#/documents'
+    refreshRoute()
+    await tick()
+
+    expect(route.value.path).toBe('/')
+    expect(location.hash).toBe('#/')
+  })
+
+  it('claims.invoice.old-route: #/invoice-guide shows Trang chủ and replaces the hash with #/', async () => {
+    location.hash = '#/invoice-guide'
+    refreshRoute()
+    await tick()
+
+    expect(route.value.path).toBe('/')
+    expect(location.hash).toBe('#/')
+  })
+
+  it('claims.invoice.old-route: #/invoice-guide/<person> shows Trang chủ too', async () => {
+    location.hash = '#/invoice-guide/p-1'
+    refreshRoute()
+    await tick()
+
+    expect(route.value.path).toBe('/')
+    expect(location.hash).toBe('#/')
+  })
+
   it('router.query.replace: with no values left the hash has no query part', async () => {
     location.hash = '#/facilities?q=ba'
     refreshRoute()
