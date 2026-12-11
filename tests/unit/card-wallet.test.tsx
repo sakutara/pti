@@ -183,3 +183,19 @@ describe('card-scan.pdf.wallet', () => {
     }
   })
 })
+
+describe('CardWallet with a single card', () => {
+  it('has no previous or next buttons', async () => {
+    await Promise.all(db.tables.map((table) => table.clear()))
+    const created = await createAccount(db, holderInput(), TODAY)
+    if (!created.ok) throw new Error('seed holder invalid')
+    await saveImage(db, { type: 'person', id: created.holder.id }, 'card-front', new NodeBlob([new Uint8Array([9])]) as unknown as Blob, {
+      downscale: fakeDownscale,
+    })
+    accountState.value = { status: 'ready', account: created.account }
+    render(<CardWallet today={TODAY} />)
+    await screen.findByRole('img', { name: /Nguyen Van A/ })
+    expect(screen.queryByRole('button', { name: 'Trước' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Tiếp' })).toBeNull()
+  })
+})
