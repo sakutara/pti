@@ -3,6 +3,7 @@ import type { OutboxOp } from '../sync/outbox'
 import type { Account, Person, StoredFile } from '../domain/types'
 import type { DocumentRecord } from '../domain/document-types'
 import type { Claim, ClaimEvent } from '../domain/claim-types'
+import type { PtiUpdate } from '../domain/pti-update'
 
 export interface Setting { key: string; value: unknown; updatedAt: number }
 
@@ -18,6 +19,7 @@ export class AppDB extends Dexie {
   documents!: EntityTable<DocumentRecord, 'id'>
   claims!: EntityTable<Claim, 'id'>
   claimEvents!: EntityTable<ClaimEvent, 'id'>
+  ptiUpdates!: EntityTable<PtiUpdate, 'id'>
 
   constructor(name = 'pti') {
     super(name)
@@ -63,6 +65,10 @@ export class AppDB extends Dexie {
             }
           }),
       )
+    // v6 adds ptiUpdates (what the PTI email check found; this device only). No upgrade step needed.
+    this.version(6).stores({
+      ptiUpdates: 'id, claimId',
+    })
   }
 }
 

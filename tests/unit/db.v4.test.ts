@@ -49,7 +49,7 @@ describe('claims.wizard.create-draft: Dexie v4 schema', () => {
     const db = freshDb()
     await db.open()
 
-    expect(db.verno).toBe(5)
+    expect(db.verno).toBe(6)
     expect(db.tables.map((t) => t.name)).toEqual(expect.arrayContaining(['claims', 'claimEvents']))
 
     expect(db.claims.schema.primKey.name).toBe('id')
@@ -87,7 +87,7 @@ describe('claims.wizard.create-draft: Dexie v4 schema', () => {
     const upgraded = freshDb(name)
     await upgraded.open()
 
-    expect(upgraded.verno).toBe(5)
+    expect(upgraded.verno).toBe(6)
     expect(await upgraded.documents.get('doc-1')).toEqual(document('doc-1'))
     expect(await upgraded.claims.count()).toBe(0)
     expect(await upgraded.claimEvents.count()).toBe(0)

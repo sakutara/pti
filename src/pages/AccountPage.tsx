@@ -9,6 +9,7 @@ import { BackupSection } from '../ui/BackupSection'
 import { ClaimSettingsForm } from '../ui/ClaimSettingsForm'
 import { IconButton } from '../ui/IconButton'
 import { LegalLinks } from '../ui/LegalLinks'
+import { PtiMailSettings } from '../ui/PtiMailSettings'
 
 const ROW =
   'flex min-h-11 flex-col justify-center gap-0.5 rounded-xl bg-surface-2 px-gutter py-3 text-ink transition-colors hover:brightness-95 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent'
@@ -70,6 +71,7 @@ export function AccountPage() {
         <PersonList accountId={state.account.id} />
         <div class="flex flex-col gap-6">
           <ClaimSettingsForm account={state.account} />
+          <PtiMailSettings />
           <BackupSection />
         </div>
       </div>

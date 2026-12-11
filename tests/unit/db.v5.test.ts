@@ -81,7 +81,7 @@ describe('account.person.minimal-upgrade: Dexie v5 schema', () => {
 
     const upgraded = freshDb(name)
     await upgraded.open()
-    expect(upgraded.verno).toBe(5)
+    expect(upgraded.verno).toBe(6)
   })
 
   it('account.person.minimal-upgrade: a v4 dependent loses ID number, address, phone and bank; the holder keeps phone', async () => {

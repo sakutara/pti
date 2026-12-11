@@ -36,12 +36,22 @@ tải trang, theo chính sách của GitHub. Dữ liệu bạn nhập vào ứng
 PDF, tệp sao lưu. Tệp sao lưu chứa dữ liệu cá nhân và sức khỏe, hãy cất ở nơi an toàn.</p>
 
 <h2>Dữ liệu người dùng của Google</h2>
-<p>Gửi bằng Gmail là tùy chọn. Chỉ khi bạn bấm kết nối, ứng dụng mới tải thư viện đăng nhập của Google. Khi bạn gửi, trình duyệt chuyển
+<p>Gửi bằng Gmail là tùy chọn. Ứng dụng chỉ tải thư viện đăng nhập của Google khi bạn bấm kết nối hoặc dùng tính năng cập nhật từ email
+bên dưới. Khi bạn gửi, trình duyệt chuyển
 thẳng email (người nhận, tiêu đề, nội dung và tệp PDF hồ sơ, có thể chứa dữ liệu sức khỏe) tới Gmail API, không qua máy chủ nào của
 dự án. Khi bạn kết nối, quyền <code>gmail.send</code> chỉ được dùng để gửi những email bạn chủ
-động gửi và xác nhận; quyền xem địa chỉ email chỉ để hiển thị tài khoản đang kết nối. Ứng dụng không bao giờ đọc nội dung hộp thư. Mã
+động gửi và xác nhận; quyền xem địa chỉ email chỉ để hiển thị tài khoản đang kết nối. Quyền gửi không cho phép đọc thư. Mã
 truy cập (access token) chỉ nằm trong bộ nhớ khi ứng dụng đang mở, không được lưu hay sao lưu. Dữ liệu người dùng của Google không
 được chuyển cho bên thứ ba, không được bán và không dùng cho quảng cáo.</p>
+<h3>Cập nhật hồ sơ từ email PTI (tùy chọn, mặc định tắt)</h3>
+<p>Nếu bạn bật, ứng dụng xin quyền <code>gmail.readonly</code>. Quyền này về kỹ thuật cho phép đọc toàn bộ hộp thư, nhưng ứng dụng
+chỉ tìm và đọc thư gửi từ <strong>pticare@pti.com.vn</strong>, khoảng một lần mỗi ngày làm việc sau 18 giờ, khi ứng dụng đang mở,
+hoặc khi bạn bấm kiểm tra. Thư được xử lý ngay trên máy bạn để cập nhật tình trạng hồ sơ.</p>
+<p>Từ các thư đó, ứng dụng chỉ lưu trên máy bạn: mã thư, loại thông báo, số hồ sơ bồi thường, ngày, tên người được bảo hiểm và số
+tiền. Ứng dụng không lưu nội dung thư hay số tài khoản, không đọc tệp đính kèm, không mở liên kết trong thư, không gửi dữ liệu thư
+tới máy chủ nào và không ai ngoài bạn xem được. Dữ liệu này không nằm trong tệp sao lưu; số hồ sơ và kết quả đã ghi vào hồ sơ thì
+có. Tắt tính năng sẽ xóa dữ liệu đã lấy từ email; trạng thái hồ sơ đã cập nhật được giữ lại.</p>
+<p>Nếu không bật tính năng này, ứng dụng không đọc hộp thư của bạn.</p>
 <p>Đồng bộ Google Drive (chưa phát hành): khi có, chỉ dùng vùng dữ liệu riêng của ứng dụng (appDataFolder) trong Drive của bạn, với
 dữ liệu được mã hóa trên thiết bị. Chính sách này sẽ được cập nhật trước khi phát hành.</p>
 <p>Việc PTI Claim sử dụng và chuyển giao thông tin nhận được từ Google API tuân thủ
@@ -58,6 +68,7 @@ bao gồm các yêu cầu Sử dụng Hạn chế (Limited Use).</p>
 <p>Không thao tác nào trong số này khôi phục được. Hãy sao lưu trước nếu bạn cần giữ dữ liệu.</p>
 <ul>
 <li>Ngắt kết nối Gmail ngay trong ứng dụng.</li>
+<li>Tắt “Cập nhật hồ sơ từ email PTI” trong mục Tài khoản.</li>
 <li>Thu hồi quyền tại <a href="https://myaccount.google.com/permissions">https://myaccount.google.com/permissions</a>.</li>
 <li>Xóa toàn bộ dữ liệu trên máy: xóa dữ liệu trang web <code>pti.fiddle.vn</code> trong cài đặt trình duyệt, hoặc gỡ ứng dụng và xóa
 dữ liệu của nó. Tệp sao lưu và email đã gửi bạn tự xóa riêng.</li>
@@ -78,15 +89,23 @@ personal data and uses no cookies, analytics or advertising. The site is hosted 
 details under GitHub's policies; data you enter is not part of those requests. Data leaves your device only when you send a claim by
 email or share a PDF or backup file.</p>
 <h3>Google user data</h3>
-<p>Sending by Gmail is optional. Google's sign-in library is loaded only when you choose to connect. When you send, your browser passes
+<p>Sending by Gmail is optional. Google's sign-in library is loaded only when you choose to connect or use the email update feature below. When you send, your browser passes
 the email (recipients, subject, body and the claim PDF, which may include health data) directly to the Gmail API, without going through
 any server of this project. The <code>gmail.send</code> permission is used only to send emails you initiate and
-confirm; your email address is shown to identify the connected account. Mailbox content is never read. The access token is kept only in
+confirm; your email address is shown to identify the connected account. The send permission does not allow reading mail. The access token is kept only in
 memory. Google user data is not transferred to third parties, not sold and not used for advertising. Google Drive sync (not yet released)
 would use only the app data folder, with data encrypted on your device, and this policy will be updated before release.</p>
 <p>PTI Claim's use and transfer of information received from Google APIs adheres to the
 <a href="https://developers.google.com/terms/api-services-user-data-policy">Google API Services User Data Policy</a>, including the
 Limited Use requirements.</p>
+<h3>Claim updates from PTI email (optional, off by default)</h3>
+<p>If you turn it on, the app requests <code>gmail.readonly</code>. Technically this permission covers the whole mailbox, but the app
+only searches for and reads messages from pticare@pti.com.vn, about once per working day after 6 pm while the app is open, or when
+you tap to check. It stores on your device only the message ID, notice type, claim number, dates, insured person's name and amounts.
+It does not store message bodies or bank account numbers, does not read attachments or open links, sends no email data to any server,
+and no human other than you can access it. This data is not included in backup files; the claim number and outcome written to a claim
+are. Turning it off deletes the data taken from email; claim statuses already updated are kept. If you do not turn it on, the app does
+not read your mailbox.</p>
 <h3>Revoking access and deleting data</h3>
 <p>The app has three ways to delete data from your device:</p>
 <ul>
@@ -95,7 +114,7 @@ Limited Use requirements.</p>
 <li><strong>Automatic cleanup</strong> deletes documents that no longer belong to any claim. The first time on each device, the app shows a notice and deletes nothing until you choose “Delete now”.</li>
 </ul>
 <p>None of these deletions can be undone. Back up first if you need to keep your data.</p>
-<p>Disconnect Gmail in the app, revoke access at
+<p>Disconnect Gmail or turn off PTI email updates in the app, revoke access at
 <a href="https://myaccount.google.com/permissions">https://myaccount.google.com/permissions</a>, and delete all local data by clearing
 the site data of <code>pti.fiddle.vn</code> or removing the installed app and its data. Delete backup files and sent emails yourself.</p>
 <h3>Contact</h3>

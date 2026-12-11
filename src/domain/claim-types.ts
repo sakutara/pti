@@ -74,6 +74,8 @@ export interface Claim {
   wizardStep: WizardStep
   sentVia: 'gmail' | 'mailto' | null
   gmailThreadId: string | null
+  /** PTI's claim number, learnt from their email. Unindexed; absent on older rows. */
+  ptiClaimNo?: string | null
   /** Photos sent with the last submission, used by a supplementary submission. */
   lastSubmittedFileIds: string[]
   updatedAt: number

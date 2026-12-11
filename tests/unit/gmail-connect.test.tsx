@@ -36,7 +36,7 @@ vi.mock('../../src/data/gmail-session', async () => {
   }
 })
 
-const EXPLAIN = 'Ứng dụng chỉ xin quyền gửi thư. Không đọc hộp thư và chỉ gửi khi bạn bấm Gửi.'
+const EXPLAIN = 'Bước này chỉ xin quyền gửi thư, không đọc hộp thư, và chỉ gửi khi bạn bấm Gửi.'
 
 beforeEach(() => {
   setOnline(true)

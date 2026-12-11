@@ -9,6 +9,7 @@ import { t } from '../i18n'
 import { todayIso } from '../lib/dates'
 import { CleanupNotice } from '../ui/CleanupNotice'
 import { Icon } from '../ui/Icon'
+import { PtiUpdatesCard } from '../ui/PtiUpdatesCard'
 
 const SHORTCUT =
   'flex min-h-11 items-center gap-3 rounded-xl bg-surface-2 px-gutter py-3 text-fluid-base font-medium text-ink transition-colors hover:brightness-95 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent'
@@ -66,6 +67,8 @@ export function HomePage({ today }: HomePageProps = {}) {
           </p>
         )}
       </div>
+
+      <PtiUpdatesCard />
 
       <CleanupNotice />
 

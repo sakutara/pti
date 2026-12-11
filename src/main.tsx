@@ -4,10 +4,12 @@ import { App } from './app'
 import { db } from './db/db'
 import { createSyncEngine } from './sync/sync-engine'
 import { cleanupDocuments } from './data/document-cleanup'
+import { startPtiScheduler } from './data/pti-scheduler'
 import { initPWA } from './pwa'
 
 initPWA()
 createSyncEngine(db).start()
+startPtiScheduler(db)
 
 // The cleanup runs once the app is idle, after sync has started. Its failure never reaches the UI.
 const runWhenIdle = (task: () => void) => {

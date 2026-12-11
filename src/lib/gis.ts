@@ -4,6 +4,9 @@ export const GIS_SCRIPT_SRC = 'https://accounts.google.com/gsi/client'
 export const REVOKE_URL = 'https://oauth2.googleapis.com/revoke'
 /** The only scopes Gmail sending asks for. Exact string, asserted by tests. */
 export const GMAIL_SCOPES = 'openid email https://www.googleapis.com/auth/gmail.send'
+export const GMAIL_READ_SCOPE = 'https://www.googleapis.com/auth/gmail.readonly'
+/** Asked only for the PTI email check, never together with sending. Exact string, asserted by tests. */
+export const GMAIL_READ_SCOPES = `openid email ${GMAIL_READ_SCOPE}`
 const DEFAULT_LIFETIME_S = 3600
 
 export type GisErrorCode = 'offline' | 'load_failed' | 'consent_denied'
@@ -20,6 +23,8 @@ export class GisError extends Error {
 interface TokenResponse {
   access_token?: string
   expires_in?: number | string
+  /** The scopes the user actually granted, space separated. */
+  scope?: string
   error?: string
 }
 
@@ -85,7 +90,10 @@ export function loadGis(): Promise<void> {
  * allowed only inside the user gesture, so requestAccessToken runs before this function returns to
  * its caller. The library must already be loaded (see loadGis).
  */
-export function requestToken(clientId: string, scope: string = GMAIL_SCOPES): Promise<{ accessToken: string; expiresAt: number }> {
+export function requestToken(
+  clientId: string,
+  scope: string = GMAIL_SCOPES,
+): Promise<{ accessToken: string; expiresAt: number; scope?: string }> {
   return new Promise((resolve, reject) => {
     const oauth2 = gisOauth2()
     if (!oauth2) {
@@ -101,7 +109,7 @@ export function requestToken(clientId: string, scope: string = GMAIL_SCOPES): Pr
           return
         }
         const lifetime = Number(response.expires_in) || DEFAULT_LIFETIME_S
-        resolve({ accessToken: response.access_token, expiresAt: Date.now() + lifetime * 1000 })
+        resolve({ accessToken: response.access_token, expiresAt: Date.now() + lifetime * 1000, scope: response.scope })
       },
       error_callback: () => reject(new GisError('consent_denied')),
     })
