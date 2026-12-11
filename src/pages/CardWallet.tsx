@@ -3,6 +3,7 @@ import { accountState } from '../data/account-state'
 import { getBlob } from '../data/files-repo'
 import { listPersons } from '../data/persons-repo'
 import { db } from '../db/db'
+import { isCardExpired } from '../domain/card-expiry'
 import type { Person } from '../domain/types'
 import { t } from '../i18n'
 import { formatDateVi } from '../lib/format-date'
@@ -99,6 +100,9 @@ export function CardWallet({ today = todayLocal() }: { today?: string }) {
     else if (dx >= SWIPE_PX) go(-1)
   }
 
+  // With a single card there is nothing to slide to: no arrows, no swipe.
+  const slidable = list.length > 1
+
   const loading = cards === null && accountId !== null
 
   // The back is shown when flipped, or when there is no front image.
@@ -112,13 +116,15 @@ export function CardWallet({ today = todayLocal() }: { today?: string }) {
     validFrom !== null || validTo !== null
       ? `${validFrom !== null ? formatDateVi(validFrom) : '—'} – ${validTo !== null ? formatDateVi(validTo) : '—'}`
       : null
-  const expired = validTo !== null && validTo < today
+  const expired = person !== undefined && isCardExpired(person, today)
 
   return (
     <section
-      class="fixed inset-0 z-40 flex flex-col overflow-hidden bg-black text-white"
+      // pan-y keeps the browser from taking over a horizontal drag (which would cancel the pointer before the swipe ends).
+      class="fixed inset-0 z-40 flex touch-pan-y touch-pinch-zoom select-none flex-col overflow-hidden bg-black text-white"
       onPointerDown={(e) => {
-        swipeStart.current = e.clientX
+        // A second finger means a pinch, not a swipe.
+        swipeStart.current = slidable && e.isPrimary !== false ? e.clientX : null
       }}
       onPointerUp={onPointerUp}
       onPointerCancel={() => {
@@ -139,22 +145,32 @@ export function CardWallet({ today = todayLocal() }: { today?: string }) {
             src={shownUrl}
             alt={t('card.alt', { name: person.fullName })}
             class="absolute inset-0 size-full object-contain"
+            draggable={false}
           />
 
-          <IconButton
-            icon="chevron-left"
-            label={t('common.previous')}
-            class="absolute top-1/2 left-1 z-20 -translate-y-1/2 !text-white"
-            disabled={index === 0}
-            onClick={() => go(-1)}
-          />
-          <IconButton
-            icon="chevron-right"
-            label={t('common.next')}
-            class="absolute top-1/2 right-1 z-20 -translate-y-1/2 !text-white"
-            disabled={index >= list.length - 1}
-            onClick={() => go(1)}
-          />
+          {/* The wrappers do the positioning: IconButton is `relative` itself, which would override `absolute`. */}
+          {slidable && (
+            <>
+              <div class="absolute top-1/2 left-2 z-20 -translate-y-1/2">
+                <IconButton
+                  icon="chevron-left"
+                  label={t('common.previous')}
+                  class="rounded-full! bg-black/50 !text-white hover:bg-black/70! disabled:opacity-30"
+                  disabled={index === 0}
+                  onClick={() => go(-1)}
+                />
+              </div>
+              <div class="absolute top-1/2 right-2 z-20 -translate-y-1/2">
+                <IconButton
+                  icon="chevron-right"
+                  label={t('common.next')}
+                  class="rounded-full! bg-black/50 !text-white hover:bg-black/70! disabled:opacity-30"
+                  disabled={index >= list.length - 1}
+                  onClick={() => go(1)}
+                />
+              </div>
+            </>
+          )}
 
           <div class="absolute inset-x-0 bottom-0 z-10 flex flex-col gap-1 bg-black/70 p-4 pb-6">
             {expired ? (

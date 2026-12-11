@@ -10,6 +10,7 @@ import { Onboarding } from './pages/Onboarding'
 import { CardWallet } from './pages/CardWallet'
 import { t } from './i18n'
 import { Shell } from './ui/Shell'
+import { ExpiredCardDialog } from './ui/ExpiredCardDialog'
 import { IconButton } from './ui/IconButton'
 
 const WALLET_PATTERN = '/wallet/:personId?'
@@ -68,6 +69,7 @@ export function App() {
   return (
     <>
       {content}
+      {state.status === 'ready' && <ExpiredCardDialog accountId={state.account.id} />}
       {updateAvailable.value && (
         <div role="alert" class="fixed inset-x-gutter bottom-20 z-20 flex items-center justify-between rounded-xl bg-ink p-2 pl-4 text-surface lg:bottom-6 lg:left-auto lg:w-96">
           <span class="text-fluid-sm">{t('pwa.updateAvailable')}</span>

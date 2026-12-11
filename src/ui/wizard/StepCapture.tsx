@@ -1,3 +1,4 @@
+import { isCardExpired } from '../../domain/card-expiry'
 import { useRef, useState } from 'preact/hooks'
 import { addClaimFiles, createDraft } from '../../data/claims-repo'
 import { startOcrQueue } from '../../data/ocr-queue'
@@ -6,7 +7,7 @@ import type { Claim } from '../../domain/claim-types'
 import type { Person } from '../../domain/types'
 import { t } from '../../i18n'
 import { todayIso } from '../../lib/dates'
-import { replacePath } from '../../router'
+import { navigate, replacePath } from '../../router'
 import { IconButton } from '../IconButton'
 import { ClaimPages } from './ClaimPages'
 import { StepPerson } from './StepPerson'
@@ -92,7 +93,10 @@ export function StepCapture({
     }
   }
 
-  const disabled = busy || personId === null || readOnly
+  // Only a new claim is blocked; pages can still be added to a claim that already exists.
+  const selected = persons.find((p) => p.id === personId)
+  const cardExpired = claim === null && selected !== undefined && isCardExpired(selected, todayIso())
+  const disabled = busy || personId === null || readOnly || cardExpired
   return (
     <section aria-labelledby="claim-capture-title" class="flex flex-col gap-4">
       <h2 id="claim-capture-title" class="text-fluid-lg font-semibold text-ink">
@@ -100,6 +104,18 @@ export function StepCapture({
       </h2>
       <p class="text-fluid-sm text-ink-muted">{t('claim.capture.hint')}</p>
       <StepPerson persons={persons} selectedId={personId} readOnly={claim !== null} onSelect={onPersonChange} />
+      {cardExpired && (
+        <div role="alert" class="flex flex-col items-start gap-2 rounded-xl bg-surface-2 p-3">
+          <p class="text-fluid-sm text-red-600 dark:text-red-400">{t('error.cardExpired')}</p>
+          <IconButton
+            icon="card"
+            label={t('cardExpiry.update')}
+            showLabel
+            variant="primary"
+            onClick={() => navigate(`/account/person/${selected.id}`)}
+          />
+        </div>
+      )}
       {!readOnly && (
         <div class="flex flex-wrap gap-2">
           <IconButton
@@ -108,6 +124,7 @@ export function StepCapture({
             showLabel
             variant="primary"
             disabled={disabled}
+            class="disabled:opacity-40"
             onClick={() => captureRef.current?.click()}
           />
           <IconButton
@@ -115,6 +132,7 @@ export function StepCapture({
             label={t('claim.capture.pick')}
             showLabel
             disabled={disabled}
+            class="disabled:opacity-40"
             onClick={() => pickRef.current?.click()}
           />
         </div>

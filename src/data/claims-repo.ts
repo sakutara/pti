@@ -1,3 +1,4 @@
+import { isCardExpired } from '../domain/card-expiry'
 import type { AppDB } from '../db/db'
 import { newId, now } from '../db/db'
 import { enqueue } from '../sync/outbox'
@@ -189,6 +190,8 @@ export async function createDraft(db: AppDB, input: ClaimInput, today: string): 
     const person = await db.persons.get(input.personId)
     if (!person || person.deleted === 1) {
       errors.personId = 'error.personNotFound'
+    } else if (isCardExpired(person, today)) {
+      errors.personId = 'error.cardExpired'
     } else if (opticalNeedsEmployee(input.type, person.memberType)) {
       errors.type = 'error.opticalEmployeeOnly'
     }
