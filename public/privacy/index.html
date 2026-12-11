@@ -20,7 +20,7 @@ a{color:var(--accent)}nav a{display:inline-block;padding:.6rem 0;margin-right:1.
 <main>
 <h1>Chính sách quyền riêng tư — PTI Claim</h1>
 <nav aria-label="Liên kết"><a href="/about/">Giới thiệu</a><a href="/">Mở ứng dụng</a><a href="#en">English</a></nav>
-<p class="muted">Ngày hiệu lực: 26/11/2026</p>
+<p class="muted">Ngày hiệu lực: 11/12/2026</p>
 <p>PTI Claim là dự án cá nhân, phi lợi nhuận, không liên kết với PTI hay Marsh.</p>
 
 <h2>Dữ liệu ứng dụng xử lý</h2>
@@ -36,7 +36,9 @@ tải trang, theo chính sách của GitHub. Dữ liệu bạn nhập vào ứng
 PDF, tệp sao lưu. Tệp sao lưu chứa dữ liệu cá nhân và sức khỏe, hãy cất ở nơi an toàn.</p>
 
 <h2>Dữ liệu người dùng của Google</h2>
-<p>Gửi bằng Gmail là tùy chọn (chưa phát hành). Khi bạn kết nối, quyền <code>gmail.send</code> chỉ được dùng để gửi những email bạn chủ
+<p>Gửi bằng Gmail là tùy chọn. Chỉ khi bạn bấm kết nối, ứng dụng mới tải thư viện đăng nhập của Google. Khi bạn gửi, trình duyệt chuyển
+thẳng email (người nhận, tiêu đề, nội dung và tệp PDF hồ sơ, có thể chứa dữ liệu sức khỏe) tới Gmail API, không qua máy chủ nào của
+dự án. Khi bạn kết nối, quyền <code>gmail.send</code> chỉ được dùng để gửi những email bạn chủ
 động gửi và xác nhận; quyền xem địa chỉ email chỉ để hiển thị tài khoản đang kết nối. Ứng dụng không bao giờ đọc nội dung hộp thư. Mã
 truy cập (access token) chỉ nằm trong bộ nhớ khi ứng dụng đang mở, không được lưu hay sao lưu. Dữ liệu người dùng của Google không
 được chuyển cho bên thứ ba, không được bán và không dùng cho quảng cáo.</p>
@@ -55,7 +57,7 @@ bao gồm các yêu cầu Sử dụng Hạn chế (Limited Use).</p>
 </ul>
 <p>Không thao tác nào trong số này khôi phục được. Hãy sao lưu trước nếu bạn cần giữ dữ liệu.</p>
 <ul>
-<li>Ngắt kết nối Gmail ngay trong ứng dụng (khi tính năng được phát hành).</li>
+<li>Ngắt kết nối Gmail ngay trong ứng dụng.</li>
 <li>Thu hồi quyền tại <a href="https://myaccount.google.com/permissions">https://myaccount.google.com/permissions</a>.</li>
 <li>Xóa toàn bộ dữ liệu trên máy: xóa dữ liệu trang web <code>pti.fiddle.vn</code> trong cài đặt trình duyệt, hoặc gỡ ứng dụng và xóa
 dữ liệu của nó. Tệp sao lưu và email đã gửi bạn tự xóa riêng.</li>
@@ -63,12 +65,12 @@ dữ liệu của nó. Tệp sao lưu và email đã gửi bạn tự xóa riên
 
 <h2>Thay đổi và liên hệ</h2>
 <p>Thay đổi về cách xử lý dữ liệu hay quyền Google được cập nhật trên trang này kèm ngày hiệu lực mới.
-Liên hệ: <a href="mailto:leonardli.webdeveloper@gmail.com">leonardli.webdeveloper@gmail.com</a></p>
+Liên hệ: <a href="mailto:admin@fiddle.vn">admin@fiddle.vn</a></p>
 
 <hr>
 <section lang="en" id="en">
 <h2>Privacy policy (English)</h2>
-<p>Effective date: 26 November 2026. PTI Claim is a personal, non-profit project, not affiliated with PTI or Marsh.</p>
+<p>Effective date: 11 December 2026. PTI Claim is a personal, non-profit project, not affiliated with PTI or Marsh.</p>
 <h3>Data handled and storage</h3>
 <p>Insured persons' details (name, date of birth, ID, contact, policy and bank details), card photos, medical documents, invoices and
 claims, which may include health data, are stored only in the browser on your device. The project operates no server that receives your
@@ -76,7 +78,9 @@ personal data and uses no cookies, analytics or advertising. The site is hosted 
 details under GitHub's policies; data you enter is not part of those requests. Data leaves your device only when you send a claim by
 email or share a PDF or backup file.</p>
 <h3>Google user data</h3>
-<p>Sending by Gmail is optional (not yet released). The <code>gmail.send</code> permission is used only to send emails you initiate and
+<p>Sending by Gmail is optional. Google's sign-in library is loaded only when you choose to connect. When you send, your browser passes
+the email (recipients, subject, body and the claim PDF, which may include health data) directly to the Gmail API, without going through
+any server of this project. The <code>gmail.send</code> permission is used only to send emails you initiate and
 confirm; your email address is shown to identify the connected account. Mailbox content is never read. The access token is kept only in
 memory. Google user data is not transferred to third parties, not sold and not used for advertising. Google Drive sync (not yet released)
 would use only the app data folder, with data encrypted on your device, and this policy will be updated before release.</p>
@@ -91,11 +95,11 @@ Limited Use requirements.</p>
 <li><strong>Automatic cleanup</strong> deletes documents that no longer belong to any claim. The first time on each device, the app shows a notice and deletes nothing until you choose “Delete now”.</li>
 </ul>
 <p>None of these deletions can be undone. Back up first if you need to keep your data.</p>
-<p>Disconnect Gmail in the app (once released), revoke access at
+<p>Disconnect Gmail in the app, revoke access at
 <a href="https://myaccount.google.com/permissions">https://myaccount.google.com/permissions</a>, and delete all local data by clearing
 the site data of <code>pti.fiddle.vn</code> or removing the installed app and its data. Delete backup files and sent emails yourself.</p>
 <h3>Contact</h3>
-<p><a href="mailto:leonardli.webdeveloper@gmail.com">leonardli.webdeveloper@gmail.com</a></p>
+<p><a href="mailto:admin@fiddle.vn">admin@fiddle.vn</a></p>
 </section>
 </main>
 </body>

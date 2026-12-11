@@ -12,7 +12,7 @@ export default defineConfig({
   // e2e runs against the production build so the real service worker is active.
   webServer: [
     {
-      command: 'npm run build && npx vite preview --port 4173 --strictPort',
+      command: 'VITE_GOOGLE_CLIENT_ID= npm run build && npx vite preview --port 4173 --strictPort',
       port: 4173,
       reuseExistingServer: true,
     },
