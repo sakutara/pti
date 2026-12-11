@@ -1,5 +1,9 @@
 # Log
 
+## 2026-12-11
+
+- build: change add-pti-email-updates (cập nhật hồ sơ từ email PTI, DB v6, chính sách quyền riêng tư mới); decision 0018; chưa deploy, chưa nộp xác minh scope gmail.readonly
+
 ## 2026-12-09
 
 - archive: change claims-active-docs (39/39 task, code ở edf0b52) gộp vào openspec/specs (account +2 ~1, app-shell ~1, claim-tracking +4 ~1, claims +3 ~4, document-library +8 ~1 -3, document-ocr ~1, public-pages +1), chuyển sang openspec/changes/archive/2026-12-09-claims-active-docs; bỏ requirement Documents layout / Organise documents / Delete documents (kho chứng từ); sửa tên hàm đã xóa trong design; 0017 → stable (chủ dự án duyệt 2026-12-09, cùng bản quyền riêng tư task 10.1 và các câu chữ dev đề xuất); cập nhật roadmap, data/documents, domain/claim-documents, ui/icons (documents, merge không còn dùng)

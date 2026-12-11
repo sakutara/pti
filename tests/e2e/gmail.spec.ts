@@ -62,3 +62,77 @@ test.describe('claim-submission.gmail: the Gmail confirmation', () => {
     expect(blocked).toEqual([])
   })
 })
+
+const SHOTS = process.env.PTI_SHOTS
+
+test.describe('pti-email-updates: checking PTI mail', () => {
+  test.setTimeout(120_000)
+
+  test('pti-email-updates.switch.enable: turn it on, see the PTI notice on the home page, turn it off', async ({ page, context }) => {
+    const searches: string[] = []
+    const blocked: string[] = []
+    const claimNo = '0000001/CN.4.5/BT-092/000/2026'
+    const html = `<table><tr><td>ID Claim:</td><td>${claimNo}</td></tr><tr><td>X/Insured</td><td>NGUYEN VAN A - 10000001</td></tr>
+<tr><td>Claimed Amount:</td><td>500,000 VND</td></tr><tr><td>Paid Amount:</td><td>500,000 VND</td></tr></table>`
+    await context.route(GOOGLE_HOSTS, (route) => {
+      blocked.push(route.request().url())
+      return route.abort()
+    })
+    await context.route(/accounts\.google\.com\/gsi\/client/, (route) =>
+      route.fulfill({ status: 200, contentType: 'application/javascript', body: FAKE_GIS }),
+    )
+    await context.route(/gmail\.googleapis\.com\/gmail\/v1\/users\/me\/messages/, (route) => {
+      const url = new URL(route.request().url())
+      const cors = { 'access-control-allow-origin': '*', 'access-control-allow-headers': 'authorization' }
+      if (url.pathname.endsWith('/messages')) {
+        searches.push(url.searchParams.get('q') ?? '')
+        return route.fulfill({ status: 200, headers: cors, contentType: 'application/json', body: JSON.stringify({ messages: [{ id: 'm1' }] }) })
+      }
+      return route.fulfill({
+        status: 200,
+        headers: cors,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          id: 'm1',
+          threadId: 't1',
+          internalDate: String(Date.now()),
+          payload: {
+            mimeType: 'text/html',
+            headers: [
+              { name: 'From', value: 'pticare@pti.com.vn' },
+              { name: 'Subject', value: 'ABC - NOTICE OF CLAIM SETTLEMENT - NGUYEN VAN A' },
+            ],
+            body: { data: Buffer.from(html).toString('base64url') },
+          },
+        }),
+      })
+    })
+
+    await warmServiceWorker(page)
+    await onboard(page)
+    await page.goto('./#/account')
+    await page.getByRole('button', { name: 'Bật cập nhật từ email', exact: true }).click()
+    await expect(page.getByText(/chỉ tìm và đọc thư từ pticare@pti\.com\.vn/)).toBeVisible()
+    expect(searches).toEqual([])
+    if (SHOTS) await page.screenshot({ path: `${SHOTS}/explain.png`, fullPage: true })
+    await page.getByRole('button', { name: 'Tiếp tục', exact: true }).click()
+    await expect(page.getByText('Đang bật', { exact: true })).toBeVisible()
+    await expect(page.getByText(/^Kiểm tra lần cuối/)).toBeVisible()
+    expect(searches[0]).toMatch(/^from:pticare@pti\.com\.vn after:\d+$/)
+    if (SHOTS) await page.screenshot({ path: `${SHOTS}/enabled.png`, fullPage: true })
+
+    await page.goto('./#/')
+    await expect(page.getByText(`PTI báo chi trả 500.000 đ cho hồ sơ ${claimNo} của NGUYEN VAN A. Cần bạn xem.`)).toBeVisible()
+    if (SHOTS) await page.screenshot({ path: `${SHOTS}/home-desktop.png`, fullPage: true })
+    await page.setViewportSize({ width: 360, height: 800 })
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
+    if (SHOTS) await page.screenshot({ path: `${SHOTS}/home-mobile.png`, fullPage: true })
+
+    await page.goto('./#/account')
+    await page.getByRole('button', { name: 'Tắt cập nhật từ email', exact: true }).click()
+    await expect(page.getByText('Đang tắt', { exact: true })).toBeVisible()
+    await page.goto('./#/')
+    await expect(page.getByText(/PTI báo chi trả/)).toHaveCount(0)
+    expect(blocked).toEqual([])
+  })
+})

@@ -36,6 +36,15 @@ Dựa trên hiểu biết về quy trình của Google tại thời điểm vi�
 - App ở chế độ Testing: người dùng thử thấy cảnh báo "Google chưa xác minh ứng dụng này".
 - Người dùng khác dùng cách dự phòng mailto.
 
+# Thêm quyền đọc thư (decision 0018)
+
+1. Deploy trang chính sách và giới thiệu mới trước.
+2. **Data access**: thêm scope `https://www.googleapis.com/auth/gmail.readonly` (restricted).
+3. Giải trình (tiếng Anh): optional, off by default; the app searches only `from:pticare@pti.com.vn` to update the
+   status of the user's own insurance claims; processing happens entirely in the browser; no server receives Gmail data.
+4. Video demo thêm: bật công tắc → màn hình giải thích → đồng ý → hồ sơ mẫu được cập nhật → tắt công tắc.
+5. Đối chiếu tài liệu Google hiện hành xem app chỉ chạy trên máy người dùng có phải làm đánh giá bảo mật (CASA) không.
+
 # Sau khi đổi dữ liệu app
 
 Nếu thêm scope mới hay đổi cách dùng dữ liệu Gmail thì phải xác minh lại; cập nhật trang chính sách trước.

@@ -12,12 +12,14 @@ import {
   type StatusGroup,
 } from '../data/claims-repo'
 import { getStoredFile } from '../data/files-repo'
+import { markClaimSeen } from '../data/pti-check'
 import { listPersons } from '../data/persons-repo'
 import { threadUrl } from '../data/send-claim'
 import { db } from '../db/db'
 import { awaitingOriginals, isOverdue, replyLimit, requiresOriginals } from '../domain/working-days'
 import type { ArchivedDocument, Claim, ClaimEvent } from '../domain/claim-types'
 import type { DocumentRecord } from '../domain/document-types'
+import type { PtiUpdate } from '../domain/pti-update'
 import type { ReplyWindow } from '../domain/requirements-schema'
 import type { Person } from '../domain/types'
 import { t } from '../i18n'
@@ -110,6 +112,11 @@ export function ClaimsPage({ today }: ClaimsPageProps = {}) {
     [group, personId],
   )
   const everyClaim = useLive<Claim[]>(() => listClaims(db), [])
+  /** Claims with news from PTI that has not been opened yet. */
+  const fresh = useLive<Set<string | null>>(
+    () => db.ptiUpdates.filter((u) => u.seen === 0).toArray().then((rows) => new Set(rows.map((u) => u.claimId))),
+    [],
+  )
   const windows = useReplyWindows(account?.administrator)
 
   const personName = (pid: string) => persons?.find((p) => p.id === pid)?.fullName ?? ''
@@ -173,6 +180,12 @@ export function ClaimsPage({ today }: ClaimsPageProps = {}) {
                   <span class="text-fluid-sm text-ink-muted tabular-nums">{formatDateVi(claim.treatmentDate)}</span>
                   <span class="text-fluid-sm tabular-nums">{formatVnd(claim.totalClaimed)}</span>
                   <span class="text-fluid-sm">{t(`claim.status.${claim.status}`)}</span>
+                  {fresh?.has(claim.id) && (
+                    <span class="flex items-center gap-1 text-fluid-sm font-medium text-accent">
+                      <Icon name="mail-open" class="size-5" />
+                      <span>{t('pti.newBadge')}</span>
+                    </span>
+                  )}
                   {late !== null && (
                     <span class="flex items-center gap-1 text-fluid-sm text-red-600 dark:text-red-400">
                       <Icon name="clock-alert" class="size-5" />
@@ -246,6 +259,13 @@ function ClaimDetail({ id, today, windows, persons }: ClaimDetailProps) {
   const documents = useLive<DocumentRecord[]>(() => listClaimDocuments(db, id), [id])
   const fileBytes = useLive<number>(() => claimFileBytes(id), [id])
   const storage = useLive<{ documents: number; bytes: number }>(() => claimStorage(db, id), [id])
+  const mail = useLive<PtiUpdate[]>(() => db.ptiUpdates.where('claimId').equals(id).sortBy('receivedAt'), [id])
+  const unread = mail?.some((u) => u.seen === 0) ?? false
+
+  // Opening the claim is seeing its news.
+  useEffect(() => {
+    if (unread) void markClaimSeen(db, id)
+  }, [id, unread])
 
   if (loaded === undefined || loaded.id !== id) return <p class="text-fluid-base text-ink-muted">{t('common.loading')}</p>
   const claim = loaded.claim
@@ -305,6 +325,7 @@ function ClaimDetail({ id, today, windows, persons }: ClaimDetailProps) {
         </h2>
         <p class="text-fluid-base text-ink-muted">{personName}</p>
         <p class="select-none text-fluid-sm font-medium text-ink">{t(`claim.status.${claim.status}`)}</p>
+        {claim.ptiClaimNo && <p class="text-fluid-sm text-ink-muted">{t('pti.claimNo', { claimNo: claim.ptiClaimNo })}</p>}
         {claim.archivedAt !== null && (
           <p class="select-none text-fluid-sm text-ink-muted">
             {t('claim.archived.on', { date: formatDateVi(todayIso(new Date(claim.archivedAt))) })}
@@ -373,6 +394,12 @@ function ClaimDetail({ id, today, windows, persons }: ClaimDetailProps) {
           <a href={threadUrl(claim.gmailThreadId)} target="_blank" rel="noopener noreferrer" class={LINK}>
             <Icon name="external-link" class="size-5" />
             {t('claim.list.openThread')}
+          </a>
+        )}
+        {mail && mail.length > 0 && (
+          <a href={threadUrl(mail[mail.length - 1].threadId)} target="_blank" rel="noopener noreferrer" class={LINK}>
+            <Icon name="mail-open" class="size-5" />
+            {t('pti.openMail')}
           </a>
         )}
       </div>

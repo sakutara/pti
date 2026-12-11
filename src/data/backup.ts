@@ -4,7 +4,8 @@ import type { AppDB } from '../db/db'
 import { enqueue } from '../sync/outbox'
 
 const APP = 'pti'
-const SKIP_TABLES = new Set(['outbox'])
+/** ptiUpdates came from this device's mailbox and never leaves it. */
+const SKIP_TABLES = new Set(['outbox', 'ptiUpdates'])
 const SETTINGS_KEY = 'lastBackupAt'
 /** Tables whose replaced rows are pushed to the outbox, mapped to the sync entity name. */
 const ENTITY: Record<string, string> = {
@@ -16,7 +17,13 @@ const ENTITY: Record<string, string> = {
   claimEvents: 'claimEvent',
 }
 /** Settings that describe this device only (the OCR model install, the cleanup consent and log) and never leave it. */
-const DEVICE_ONLY_SETTINGS = new Set(['ocrModelVersion', 'cleanup.consent', 'cleanup.last'])
+const DEVICE_ONLY_SETTINGS = new Set([
+  'ocrModelVersion',
+  'cleanup.consent',
+  'cleanup.last',
+  'ptiMail.enabled',
+  'ptiMail.lastCheckedAt',
+])
 
 const MESSAGES = {
   foreign: 'This file is not a backup of this app.',

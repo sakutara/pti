@@ -40,9 +40,12 @@ bảo hiểm trên máy của mình, tra cứu quyền lợi và cơ sở y tế
 máy chủ nào nhận dữ liệu cá nhân của bạn.</p>
 
 <h2>Quyền Gmail dùng để làm gì</h2>
-<p>Việc gửi hồ sơ bằng Gmail là tùy chọn, giúp bạn gửi hồ sơ kèm tệp PDF chứng từ ngay trong ứng dụng. Khi bạn kết nối, ứng dụng chỉ xin quyền gửi thư thay mặt bạn
+<p>Việc gửi hồ sơ bằng Gmail là tùy chọn, giúp bạn gửi hồ sơ kèm tệp PDF chứng từ ngay trong ứng dụng. Khi bạn kết nối để gửi, ứng dụng chỉ xin quyền gửi thư thay mặt bạn
 (<code>gmail.send</code>) cùng địa chỉ email để hiển thị tài khoản đang kết nối. Ứng dụng chỉ gửi email do bạn soạn và bấm xác nhận,
-và không thể đọc hộp thư của bạn. Bạn có thể ngắt kết nối bất cứ lúc nào, hoặc không kết nối và gửi bằng ứng dụng thư có sẵn trên máy.</p>
+và quyền gửi không cho phép đọc thư. Bạn có thể ngắt kết nối bất cứ lúc nào, hoặc không kết nối và gửi bằng ứng dụng thư có sẵn trên máy.</p>
+<p><strong>Cập nhật hồ sơ từ email PTI</strong> là tùy chọn riêng, mặc định tắt. Khi bạn bật, ứng dụng xin quyền đọc Gmail
+(<code>gmail.readonly</code>) và chỉ tìm và đọc thư gửi từ pticare@pti.com.vn để cập nhật tình trạng hồ sơ bồi thường. Thư được xử lý
+ngay trên máy bạn.</p>
 
 <h2>Dự án độc lập</h2>
 <p>Đây là dự án cá nhân, phi lợi nhuận, độc lập, không liên kết với PTI hay Marsh và không được hai đơn vị này bảo trợ. Điều kiện bảo
@@ -55,7 +58,7 @@ hiểm chính thức là hợp đồng và quy tắc bảo hiểm.</p>
 <p>PTI Claim is a web app that helps people insured under a PTI group health policy keep their insurance details on their own device,
 look up benefits and medical facilities, prepare and send insurance claims, and track them.</p>
 <p>Personal data stays on the user's device; the project operates no server that receives it. Sending by Gmail is optional and lets users send a claim with its PDF documents from inside the app: the app asks only for permission to send email on the user's behalf (<code>gmail.send</code>) plus the email address, sends
-only messages the user composed and confirmed, and cannot read the mailbox.</p>
+only messages the user composed and confirmed; this permission cannot read mail. Separately, and off by default, the user can let the app update claim statuses from PTI notices: it then asks for gmail.readonly and only searches for and reads messages from pticare@pti.com.vn, processing them on the device.</p>
 <p>This is an independent, personal, non-profit project, not affiliated with PTI or Marsh.
 <a href="/privacy/">Privacy policy</a> · Contact: <a href="mailto:admin@fiddle.vn">admin@fiddle.vn</a></p>
 </section>

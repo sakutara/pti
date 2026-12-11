@@ -24,6 +24,7 @@ okf_version: "0.2"
 * [0014 Bản đồ CSYT](decisions/0014-facility-map.md) - Google Maps, toạ độ Nominatim, vị trí chỉ trong bộ nhớ
 * [0015 Ảnh thẻ lên đầu, cài đặt dùng chung](decisions/0015-card-first-shared-settings.md) - Chỉ mặt trước + OCR, Marsh cố định, ngân hàng chỉ của nhân viên
 * [0017 Chứng từ thuộc hồ sơ](decisions/0017-claim-scoped-documents.md) - Bỏ kho chung, tự dọn chứng từ không dùng, lưu trữ/xóa hồ sơ đã xong
+* [0018 Đọc thư PTI](decisions/0018-pti-email-check.md) - gmail.readonly tùy chọn, chỉ thư pticare@pti.com.vn, kiểm tra sau 18h
 * [0012 Phạm vi và các điểm đã chốt](decisions/0012-scope-answers.md) - Không làm tai nạn/tử vong, con đến 25 tuổi, dữ liệu công khai
 
 # Domain
@@ -46,6 +47,7 @@ okf_version: "0.2"
 * [files](data/files.md) - Ảnh và PDF dạng Blob
 * [claims](data/claims.md) - claims, claimEvents
 * [documents](data/documents.md) - Chứng từ của hồ sơ và kết quả OCR
+* [ptiUpdates](data/pti-updates.md) - Tin đọc được từ email PTI
 * [Dữ liệu chung](data/static-datasets.md) - JSON trong public/data
 
 # UI

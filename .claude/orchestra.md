@@ -13,7 +13,7 @@ This file lists only what is specific to pti.
 
 ## Stack and hard constraints (beyond the default stack)
 - Local account only, no OAuth for identity ([0002](knowledge/decisions/0002-local-account.md)).
-- Allowed network calls: Gmail API `gmail.send` from the browser ([0010](knowledge/decisions/0010-gmail-api-submission.md)), Google Drive `appDataFolder` sync ([0008](knowledge/decisions/0008-gdrive-sync.md)), same-origin `public/data/**` and `public/ocr/**`. Nothing else.
+- Allowed network calls: Gmail API `gmail.send` from the browser ([0010](knowledge/decisions/0010-gmail-api-submission.md)), opt-in Gmail read of PTI mail only ([0018](knowledge/decisions/0018-pti-email-check.md)), Google Drive `appDataFolder` sync ([0008](knowledge/decisions/0008-gdrive-sync.md)), same-origin `public/data/**` and `public/ocr/**`. Nothing else.
 - Google OAuth tokens only in memory; never persisted or backed up.
 - OCR runs in the browser (VietOCR/onnxruntime-web, model in `public/ocr/`, cached on demand, never precached) ([0005](knowledge/decisions/0005-vietocr-copied.md)).
 - Public repo: only public PTI information ([0007](knowledge/decisions/0007-public-repo-content.md)).

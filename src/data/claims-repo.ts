@@ -68,6 +68,7 @@ export type StatusFields = Partial<
     | 'submittedAt'
     | 'sentVia'
     | 'gmailThreadId'
+    | 'ptiClaimNo'
     | 'approvedAmount'
     | 'rejectionReason'
     | 'originalsSubmittedAt'
@@ -524,6 +525,29 @@ export async function setStatus(
     }
     await db.claimEvents.put(entry)
     await enqueue(db, { type: 'claimEvent.upsert', entity: 'claimEvent', entityId: entry.id, payload: entry })
+    return { ok: true, claim: next }
+  })
+}
+
+/**
+ * Keeps PTI's claim number on a claim without changing its status. With a note, also adds a timeline entry in the
+ * claim's current status.
+ */
+export async function recordPtiNotice(db: AppDB, claimId: string, claimNo: string, note: string | null): Promise<ClaimResult> {
+  return db.transaction('rw', db.claims, db.claimEvents, db.outbox, async (): Promise<ClaimResult> => {
+    const claim = await liveClaim(db, claimId)
+    if (!claim) return { ok: false, errors: notFound }
+    if (claim.archivedAt !== null) return { ok: false, errors: archivedError }
+
+    const t = now()
+    const next: Claim = { ...claim, ptiClaimNo: claimNo, updatedAt: t }
+    await db.claims.put(next)
+    await enqueue(db, { type: 'claim.upsert', entity: 'claim', entityId: claimId, payload: next })
+    if (note !== null) {
+      const entry: ClaimEvent = { id: newId(), claimId, at: t, status: claim.status, note, amount: null, updatedAt: t, deleted: 0 }
+      await db.claimEvents.put(entry)
+      await enqueue(db, { type: 'claimEvent.upsert', entity: 'claimEvent', entityId: entry.id, payload: entry })
+    }
     return { ok: true, claim: next }
   })
 }

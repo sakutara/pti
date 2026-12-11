@@ -48,8 +48,9 @@ describe('public-pages.about', () => {
     expect(aboutText).toContain(normalise('Ứng dụng chỉ gửi email do bạn soạn và bấm xác nhận'))
   })
 
-  it('public-pages.about.gmail-usage: cannot read the mailbox', () => {
-    expect(aboutText).toContain(normalise('không thể đọc hộp thư của bạn'))
+  it('public-pages.about.gmail-usage: reading is a separate opt-in limited to PTI mail', () => {
+    expect(aboutText).toContain(normalise('mặc định tắt'))
+    expect(aboutText).toContain(normalise('chỉ tìm và đọc thư gửi từ pticare@pti.com.vn'))
   })
 
   it('public-pages.about.links: links to /privacy/ and to /', () => {
@@ -84,9 +85,15 @@ describe('public-pages.privacy', () => {
     expect(privacyText).toContain(normalise('chỉ được dùng để gửi những email bạn chủ động gửi và xác nhận'))
   })
 
-  it('public-pages.privacy.google-data: mailbox content is never read', () => {
-    expect(privacyText).toContain(normalise('Ứng dụng không bao giờ đọc nội dung hộp thư'))
-    expect(plainText(englishPrivacy)).toContain('Mailbox content is never read')
+  it('public-pages.privacy.google-data: reading is opt-in, limited to PTI mail, bodies not stored', () => {
+    expect(privacyText).toContain(normalise('mặc định tắt'))
+    expect(privacyText).toContain(normalise('cho phép đọc toàn bộ hộp thư'))
+    expect(privacyText).toContain(normalise('chỉ tìm và đọc thư gửi từ pticare@pti.com.vn'))
+    expect(privacyText).toContain(normalise('không lưu nội dung thư hay số tài khoản'))
+    expect(privacyText).toContain(normalise('Nếu không bật tính năng này, ứng dụng không đọc hộp thư của bạn'))
+    expect(plainText(englishPrivacy)).toContain('off by default')
+    expect(plainText(englishPrivacy)).toContain('only searches for and reads messages from pticare@pti.com.vn')
+    expect(plainText(englishPrivacy)).toContain('If you do not turn it on, the app does not read your mailbox')
   })
 
   it('public-pages.privacy.google-data: access token is only kept in memory', () => {

@@ -33,6 +33,7 @@ generated: { by: claude-opus-5-5, at: 2026-11-26T01:30:00Z }
 | wizardStep | 0..5 | bước đang dở của trình tạo hồ sơ |
 | sentVia | 'gmail' \| 'mailto' \| null | kênh đã dùng |
 | gmailThreadId | string \| null | thread của email đã gửi |
+| ptiClaimNo | string \| null (tùy chọn) | số hồ sơ PTI đọc từ email, xem [ptiUpdates](/data/pti-updates.md) |
 | lastSubmittedFileIds | string[] | ảnh đã gửi lần gần nhất, cho hồ sơ bổ sung |
 | supplementText | string \| null | văn bản bổ sung/nộp lại, vào thân email; về `null` khi gửi (nội dung lưu ở note sự kiện `submitted`). Không index, bản ghi cũ đọc `?? null` |
 | updatedAt | number | index |

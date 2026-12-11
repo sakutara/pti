@@ -57,7 +57,7 @@ describe('document-library.add.capture: Dexie v3 schema', () => {
     const db = freshDb()
     await db.open()
 
-    expect(db.verno).toBe(5)
+    expect(db.verno).toBe(6)
     expect(db.tables.map((t) => t.name)).toContain('documents')
     expect(db.documents.schema.primKey.name).toBe('id')
     const indexes = db.documents.schema.indexes.map((i) => i.name)
@@ -87,7 +87,7 @@ describe('document-library.add.capture: Dexie v3 schema', () => {
     const upgraded = freshDb(name)
     await upgraded.open()
 
-    expect(upgraded.verno).toBe(5)
+    expect(upgraded.verno).toBe(6)
     expect(await upgraded.persons.get('p-1')).toEqual(person('p-1'))
     expect(await upgraded.documents.count()).toBe(0)
   })
